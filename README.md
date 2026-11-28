@@ -1,108 +1,115 @@
-# Liquid Glass desktop: panduan pemakaian
+# Liquid Glass for Linux Mint Cinnamon
 
-Linux Mint 22.3 Cinnamon kamu sekarang punya tampilan bergaya macOS / iOS Liquid Glass. Semuanya dipasang di level user, di atas instalasi yang sudah ada: tidak ada reinstall, desktop environment, kernel, maupun driver yang diganti. Detail setiap perubahan ada di [CHANGELOG.md](CHANGELOG.md).
+A macOS Tahoe / iOS "Liquid Glass" look for **Linux Mint 22.3 with Cinnamon 6.6 (X11)**, built on top of an existing install: nothing was reinstalled, and the desktop environment, kernel and drivers were not replaced. Everything is user-level except a few changes marked **sudo**.
 
-## Isi setup ini
+This is a personal setup for one machine (Ryzen 5 2600, RX 580, 1366×768 @ 59.86 Hz), documented so that every change can be repeated or undone. The install scripts in `scripts/` expect the project at `~/liquid-glass-project`. Every change, with its rollback, is in [CHANGELOG.md](CHANGELOG.md); versions and sources are in [INVENTORY.md](INVENTORY.md); the full story is in [SUMMARY.md](SUMMARY.md).
 
-| Bagian | Isinya | Dibuat dari |
+## What it includes
+
+| Part | What it does | Built from |
 |---|---|---|
-| Kaca blur | Panel, menu, OSD, dan tooltip dengan efek Liquid Glass (dinamis) | Blur Cinnamon 2.7.1 (Spices) |
-| Top bar | Pil kaca melayang di tengah atas: menu, jam, ikon status. Jendela maximize tetap di bawahnya | Panel Cinnamon + Centered Cinnamon Dock + Mac Dock FX |
-| Lock screen | Kolom password berbentuk pil kaca, foto profil bulat, tombol kaca, jam besar dengan font Inter | `~/.config/gtk-3.0/gtk.css` (khusus lock screen), setting screensaver |
-| Satu gaya kaca | Dock, top bar, menu, Control Center, notifikasi, OSD, dan tooltip memakai kaca, garis cahaya, sudut, dan bayangan yang sama | `theme/liquidglass-overrides.css`, Blur Cinnamon |
-| Dock | Dock melayang di tengah bawah, otomatis sembunyi saat ada jendela maximized/fullscreen. Saat dipanggil (sentuh tepi bawah layar), seluruh dock naik dari bawah dengan sedikit pantulan | Centered Cinnamon Dock 1.2 + **patch kita** |
-| Efek dock | Magnification ala macOS (ikon membesar ke atas, tetangganya bergeser), ikon memantul saat app dibuka, animasi pop-up saat dock muncul, tombol StandBy/Sleep di dialog power | **Mac Dock FX** (`extensions/mac-dock-fx@liquid-glass`, buatan sendiri) |
-| Tema | **Light dan Dark**. App dan jendela: MacTahoe-Light / MacTahoe-Dark (gaya macOS Tahoe). Panel: `LiquidGlass-Light` / `LiquidGlass-Dark` | MacTahoe-gtk-theme, `theme/liquidglass-overrides*.css`, `glass-appearance` |
-| Jendela | Sudut membulat 12 px + bayangan, wobbly windows, tombol traffic-light di kiri (urutan macOS) | Rounded Corners 1.0.2, Compiz Windows Effect |
-| Kursor | Kursor ala macOS | WhiteSur-cursors |
-| Ikon | Ikon aplikasi dan status ala macOS (Finder, App Store, dan lainnya) | WhiteSur-dark icon theme |
-| Spotlight | **Super+Space** membuka menu dengan kolom pencarian langsung aktif | Hotkey menu Cinnamon |
-| Alt+Tab | Deretan ikon app di atas kaca, seperti macOS | Switcher Cinnamon (`icons`) + tema |
-| Control Center | Wi-Fi, Do Not Disturb, Night Light, Gaming Mode, Microphone, Appearance (light/dark), Screenshot, Display, Wallpaper, Settings, volume | **Control Center** (`applets/control-center@liquid-glass`, buatan sendiri) |
-| StandBy | Jam layar penuh dengan 6 gaya (Liquid Glass, Widgets kaca: kalender, musik yang diputar, CPU/RAM/GPU; Glass Dial, Analog, Bold, Aurora). Muncul sendiri setelah 15 menit tidak dipakai; setelah 1 jam PC **sleep** sungguhan | `glass-standby`, `glass-idle` (buatan sendiri) |
-| Widget desktop | Jam, kalender, sistem (CPU, RAM, suhu GPU/CPU, disk), musik yang diputar dengan tombol kontrol. Atur posisinya di app **Widgets** (menu, dock, atau klik kanan widget → Edit widgets…). Kaca, ikut mode terang/gelap, jalan di dalam Cinnamon (tidak menambah proses) | **Glass Widgets** (`desklets/glass-widgets@liquid-glass`, buatan sendiri) |
-| Gaming | Efek berat otomatis mati saat game jalan lewat GameMode; dock tidak muncul di atas game fullscreen | `glass-profile` + `~/.config/gamemode.ini` |
-| Steam | Steam (apt), driver Vulkan 32-bit, RaceRoom sudah dipindah ke library Linux | Ubuntu multiverse |
-| Musik | **Nuclear**: cari lagu atau artis, buat playlist, tanpa iklan. Terhubung ke kontrol media sistem | Nuclear 1.56.4 |
-| LocalSend | Kirim file ke/dari HP atau PC lain di jaringan yang sama, mirip AirDrop | LocalSend 1.19.0 |
-| OpenCode | AI coding agent: `opencode` di terminal (v2.4.2) dan app **OpenCode** di menu | opencode.ai |
+| Glass blur | Panels, menus, OSD and tooltips with a (dynamic) Liquid Glass effect | Blur Cinnamon 2.7.1 (Spices) |
+| Top bar | Floating glass pill at the top centre: menu, clock, status icons. Maximized windows stay below it | Cinnamon panel + Centered Cinnamon Dock + Mac Dock FX |
+| Dock | Floating glass pill at the bottom centre, 10 px above the edge, icons centred. Hides over maximized/fullscreen windows and comes back up with a small spring when the pointer touches the bottom edge; sinks again 5.5 s after the pointer leaves | Centered Cinnamon Dock 1.2 + **our patch** |
+| Dock effects | macOS-style magnification (icons grow upward, neighbours spread; paused while the dock moves), launch bounce, dots under open apps, StandBy/Sleep buttons in the power dialog | **Mac Dock FX** (`extensions/mac-dock-fx@liquid-glass`, written here) |
+| Minimize | macOS genie: the window funnels into its own dock icon, fades at the icon end; restore is the exact reverse | Magic Lamp (klangman) + **our patch** (`extensions/magic-lamp-patched.js`) |
+| Window motion | Open, close, maximize, unmaximize and tiling on one set of cubic-bezier curves; maximize reveals the window instead of stretching its contents | **Glass Motion** (`extensions/glass-motion@liquid-glass`, written here) |
+| Lock screen | Glass pill password field, round avatar, glass buttons, large Inter clock | `~/.config/gtk-3.0/gtk.css` (lock screen only), screensaver settings |
+| One glass style | Dock, top bar, menus, Control Center, notifications, OSD and tooltips share the same glass, light rim, corners and shadow | `theme/liquidglass-overrides.css`, Blur Cinnamon |
+| Themes | **Light and Dark.** Apps and windows: MacTahoe-Light / MacTahoe-Dark (also for GTK4/libadwaita apps). Shell: `LiquidGlass-Light` / `LiquidGlass-Dark` | MacTahoe-gtk-theme, `theme/liquidglass-overrides*.css`, `glass-appearance` |
+| Windows | 12 px rounded corners with shadow, wobbly windows, traffic-light buttons on the left (macOS order) | Rounded Corners 1.0.2, Compiz Windows Effect |
+| Cursor and icons | macOS-style cursor, app and status icons | WhiteSur cursors, WhiteSur-dark icon theme |
+| Spotlight | **Super+Space** opens the menu with search focused | Cinnamon menu hotkey |
+| Alt+Tab | A row of app icons on glass, like macOS | Cinnamon switcher (`icons`) + theme |
+| Control Center | Wi-Fi, Do Not Disturb, Night Light, Gaming Mode, Microphone, Appearance (light/dark), StandBy, Sleep, Screenshot, Display, Wallpaper, Settings, volume | **Control Center** (`applets/control-center@liquid-glass`, written here) |
+| StandBy | Full-screen clock with 6 faces (Liquid Glass; glass Widgets with calendar, now playing and CPU/RAM/GPU; Glass Dial; Analog; Bold; Aurora). Appears after 15 idle minutes; after 1 hour the PC really **sleeps** | `glass-standby`, `glass-idle` (written here) |
+| Desktop widgets | Clock, calendar, system (CPU, RAM, GPU/CPU temperature, disk), now playing with controls. Arranged in the **Widgets** app (menu, dock, or right-click a widget → Edit widgets…). Glass, follows light/dark, runs inside Cinnamon (no extra process) | **Glass Widgets** (`desklets/glass-widgets@liquid-glass`) + `apps/glass-widgets-editor` (written here) |
+| Windows shortcuts | Win+Shift+S, Win+L, Win+M, Win+Tab, Ctrl+Shift+Esc and more (see below) | gsettings + **Windows Keys** (`extensions/windows-keys@liquid-glass`, written here) |
+| Gaming | Heavy effects switch off while a game runs (GameMode); the dock never shows over a fullscreen game | `glass-profile` + `~/.config/gamemode.ini` |
 
-## Pemakaian sehari-hari
+## Everyday use
 
-- **Shortcut keyboard**:
+**Keyboard**
 
-  | Tombol | Fungsi |
-  |---|---|
-  | Super | Buka menu aplikasi |
-  | Super+Space | Cari aplikasi (gaya Spotlight) |
-  | **Super+D** | **Sama persis dengan tombol "Show the desktop" di ujung kanan top bar**: semua jendela turun ke desktop kosong. Tekan lagi untuk mengembalikan jendela |
-
-  Ctrl+Alt+Esc **bukan** shortcut harian. Itu tombol darurat untuk me-restart Cinnamon kalau tampilan macet (lihat "Kalau ada masalah").
-
-- **Gaya kaca**: `glass-preset ziuus` (pembiasan di tepi lebih kuat dan ada pecahan warna, aktif sekarang) atau `glass-preset classic` (gaya sebelumnya).
-- **Mode terang / gelap**: tombol **Appearance** di Control Center, atau `glass-appearance light`, `glass-appearance dark`, `glass-appearance toggle` dari terminal. Semua ikut berganti: app, jendela, panel, dock, menu, notifikasi, dan warna kaca blur. Lock screen tetap gelap.
-- **StandBy dan Sleep**:
-  - **Dialog power** (menu → tombol power): Cancel · **StandBy** · **Sleep** · Restart · Shut Down.
-  - **StandBy** (Control Center atau menu → StandBy): jam layar penuh. Panah kiri/kanan atau scroll untuk ganti gaya jam; tombol lain, klik, atau gerakkan mouse untuk keluar.
-  - **Sleep** (Control Center), sama dengan **Suspend** di dialog power (Linux menyebut Sleep-nya "Suspend"): PC benar-benar tidur seperti di Windows. Tekan tombol keyboard untuk membangunkan, lalu masukkan password di lock screen.
-  - Otomatis: 15 menit tidak dipakai → StandBy; 1 jam → Sleep. Tidak terjadi saat menonton video, main game, ada jendela fullscreen, Gaming Mode nyala, atau Steam sedang download. Waktunya bisa diubah di `~/.config/glass-standby/config.json`. Penahan sleep dari aplikasi Claude desktop diabaikan (`ignore_inhibitors`), jadi PC tetap sleep walau Claude terbuka.
-- **Control Center**: ikon dua toggle di pojok kanan atas. Semua tombol di dalamnya kontrol asli, bukan hiasan. Bluetooth dan brightness sengaja tidak ada: PC ini tidak punya Bluetooth, dan monitor desktop tidak bisa diatur brightness-nya dari sini.
-- **Gaming Mode**:
-  - Nyala otomatis untuk game yang dijalankan dengan `gamemoderun %command%` (launch option di Steam).
-  - Untuk game lain (misalnya Minecraft Java), nyalakan manual dari Control Center, dan matikan lagi setelah selesai main.
-  - Selama Gaming Mode nyala: blur, sudut membulat, dan animasi jendela mati; game fullscreen jalan tanpa compositor; dock tidak akan muncul.
-- **Dari terminal**: `glass-profile status`, `glass-profile gaming`, `glass-profile daily`.
-
-## Main game di Steam (Proton)
-
-1. Klik kanan game → **Properties → Compatibility** → centang *Force the use of a specific Steam Play compatibility tool* → pilih **Proton Experimental**. Kalau game-nya bermasalah, coba Proton versi stable.
-2. Di **General → Launch Options**, isi `gamemoderun %command%`.
-3. Untuk cek kecocokan game: https://www.protondb.com.
-
-Game dengan anti-cheat EA Javelin (misalnya skate.) tidak jalan di Linux.
-
-## Kalau ada masalah
-
-| Masalah | Solusi |
+| Keys | Action |
 |---|---|
-| Desktop hang atau tampilannya aneh | **Ctrl+Alt+Esc** untuk restart Cinnamon. Jendela tetap terbuka |
-| Cinnamon crash dan masuk "fallback mode" | Klik **Yes / Restart Cinnamon** di dialognya |
-| Ingin mematikan efek dock | Menu → Extensions → matikan *Mac Dock FX* |
-| Ingin mematikan Wobbly | Matikan di Extensions, lalu **langsung** tekan Ctrl+Alt+Esc. Jangan dibiarkan tanpa restart: dulu ini pernah bikin Cinnamon crash |
-| Dock muncul lagi di atas game | Pastikan game fullscreen sungguhan, atau nyalakan Gaming Mode |
-| Dock cuma muncul/fade tanpa naik dari bawah | Auto-hide bawaan panel kemungkinan dinyalakan lagi dari Panel settings. Jalankan `gsettings set org.cinnamon panels-autohide "['1:false', '2:false']"` (dock sudah mengatur sembunyi sendiri). `phase6-verify.sh` juga mengecek ini |
-| Kipas GPU kencang setelah bangun dari sleep | Seharusnya sudah ditangani hook `/usr/lib/systemd/system-sleep/liquid-glass-gpu-fan`. Cek: `journalctl -b -t liquid-glass-gpu-fan` |
-| Suspend/Sleep tidak jalan (layar hitam sebentar lalu kembali) | Biasanya ada perangkat yang menolak tidur. Cek `journalctl -b | grep -i "failed to suspend"`. Disk Seagate rusak (ST9500325AS) sudah diabaikan lewat `/etc/udev/rules.d/90-liquid-glass-ignore-dead-disk.rules` |
-| Efek dock hilang setelah dock di-update dari Spices | Update menimpa patch kita. Salin `extensions/centered-cinnamon-dock-patched.js` ke `~/.local/share/cinnamon/extensions/centered-cinnamon-dock@mostlynick3/6.4/extension.js`, lalu Ctrl+Alt+Esc |
+| Super | App menu |
+| Super+Space / Win+S | Search apps (Spotlight style) |
+| Super+D | Show the desktop (same as the button at the right end of the top bar); press again to bring the windows back |
+| Win+Shift+S / PrtSc | Screenshot of an area to the clipboard |
+| Win+PrtSc / Alt+PrtSc | Full screen to a file / active window to the clipboard |
+| Win+L | Lock the screen |
+| Win+W | Show the desktop widgets |
+| Win+R / Win+I / Win+A | Run dialog / Settings / Control Center |
+| Win+↑ / Win+↓ | Maximize / restore, then minimize |
+| Win+M / Win+Shift+M | Minimize all / bring them back |
+| Win+Tab / Ctrl+Win+←→ | All windows / switch workspace |
+| Ctrl+Shift+Esc | System Monitor (Task Manager) |
+| Super+Alt+L | Looking Glass (Cinnamon's debugger) |
 
-## RAM
+Ctrl+Alt+Esc is **not** an everyday shortcut: it restarts Cinnamon when the screen gets stuck (see "Troubleshooting").
 
-Desktop saat idle (tanpa aplikasi) sekitar **1,9 GB**. Yang besar adalah aplikasinya: Firefox (~2,3 GB dengan YouTube) dan Claude desktop (~2,2 GB). Layanan yang tidak dipakai PC ini sudah dimatikan (Bluetooth, gesture touchpad, pencari printer jaringan, dll.). Printer tetap bisa dipakai karena layanannya menyala saat dibutuhkan. Untuk mengembalikan semuanya: `bash ~/liquid-glass-project/scripts/stage26-ram-trim-rollback.sh`.
+**Commands**
 
-## Kembali ke kondisi semula
+- **Glass style:** `glass-preset ziuus` (stronger edge refraction with colour fringing, active) or `glass-preset classic` (the earlier look).
+- **Light / dark:** the **Appearance** button in Control Center, or `glass-appearance light | dark | toggle`. Apps, windows, panels, dock, menus, notifications and the glass tint all switch. The lock screen stays dark.
+- **StandBy and Sleep:**
+  - **Power dialog** (menu → power button): Cancel · **StandBy** · **Sleep** · Restart · Shut Down.
+  - **StandBy** (Control Center or the menu): full-screen clock. Left/right arrows or scroll change the face; any other key, a click or moving the mouse leaves.
+  - **Sleep** (Control Center), the same as Suspend: the PC really sleeps. Press a key to wake it, then unlock.
+  - Automatic: 15 idle minutes → StandBy; 1 hour → Sleep. Skipped while a video plays, a game runs, a window is fullscreen, Gaming Mode is on, or Steam is downloading. Times are in `~/.config/glass-standby/config.json`.
+- **Control Center:** the two-toggle icon at the top right. Every button is a real control. Bluetooth and brightness are left out on purpose (no Bluetooth on this PC; a desktop monitor's brightness cannot be set from here).
+- **Gaming Mode:** on automatically for games started with `gamemoderun %command%` (Steam launch option); switch it on by hand in Control Center for other games and off again afterwards. While on: no blur, rounded corners or window animations, fullscreen games run without the compositor, and the dock stays away. From a terminal: `glass-profile status | gaming | daily`.
 
-Ada tiga level, dari yang paling ringan:
+## Steam games (Proton)
 
-1. **Per bagian**: setiap baris di [CHANGELOG.md](CHANGELOG.md) punya kolom *Rollback* sendiri.
-2. **Semua setting desktop**: pakai backup di `backup/stage0-20261126-175933/`. Perintah lengkapnya ada di bagian akhir CHANGELOG ("Restore commands for the Stage 0 backup").
-3. **Seluruh sistem**: restore snapshot Timeshift `2026-11-26_18-01-02` (sebelum semua perubahan) atau `2026-11-26_18-44-15` (sebelum Steam).
+1. Right-click the game → **Properties → Compatibility** → tick *Force the use of a specific Steam Play compatibility tool* → **Proton Experimental**. If the game misbehaves, try a stable Proton.
+2. **General → Launch Options:** `gamemoderun %command%`.
+3. Compatibility reports: https://www.protondb.com
 
-Folder backup tidak pernah dihapus otomatis.
+Games with EA Javelin anti-cheat (for example skate.) do not run on Linux.
 
-## Peta folder
+## Troubleshooting
 
-| Path | Isi |
+| Problem | Fix |
 |---|---|
-| `CHANGELOG.md` | Semua perubahan, dengan cara rollback tiap perubahan |
-| `INVENTORY.md` | Daftar semua komponen: versi, sumber, lokasi, dan yang sengaja tidak dipasang |
-| `PHASE2_DESIGN.md` | Desain dan alasan memilih komponen |
-| `scripts/` | Semua script yang dipakai, termasuk `phase6-verify.sh` untuk cek kesehatan setup |
-| `extensions/`, `applets/`, `theme/` | Source buatan sendiri dan salinan patch dock |
-| `backup/` | Backup sebelum setiap tahap |
-| `reports/` | Hasil pengecekan |
-| `screenshots/` | Screenshot hasil pengujian |
+| The desktop hangs or looks wrong | **Ctrl+Alt+Esc** restarts Cinnamon; windows stay open |
+| Cinnamon crashed into "fallback mode" | Click **Yes / Restart Cinnamon** in the dialog |
+| Turn off the dock effects | Menu → Extensions → disable *Mac Dock FX* |
+| Turn off wobbly windows | Disable it in Extensions and **immediately** press Ctrl+Alt+Esc (leaving it without a restart once crashed Cinnamon) |
+| The dock shows over a game | Make sure the game is really fullscreen, or switch Gaming Mode on |
+| The dock only fades instead of rising | Cinnamon's own panel auto-hide was probably switched back on in Panel settings. Run `gsettings set org.cinnamon panels-autohide "['1:false', '2:false']"` (the dock handles hiding itself). `phase6-verify.sh` checks this too |
+| Changed dock settings do nothing | The dock reads its settings only when it loads: restart Cinnamon once (`scripts/restart-cinnamon.sh` or Ctrl+Alt+Esc). Do not reload the dock extension on its own (see CHANGELOG, Stages 32b–35) |
+| GPU fan at full speed after sleep | Handled by `/usr/lib/systemd/system-sleep/liquid-glass-gpu-fan`. Check `journalctl -b -t liquid-glass-gpu-fan` |
+| Sleep does not happen (black screen for a moment, then back) | Usually a device refuses to sleep: `journalctl -b \| grep -i "failed to suspend"`. A dead Seagate disk (ST9500325AS) is already ignored via `/etc/udev/rules.d/90-liquid-glass-ignore-dead-disk.rules` |
+| Dock effects gone after a Spices update of the dock | The update replaced our patch. Copy `extensions/centered-cinnamon-dock-patched.js` to `~/.local/share/cinnamon/extensions/centered-cinnamon-dock@mostlynick3/6.4/extension.js`, then Ctrl+Alt+Esc |
 
-Untuk cek ulang kapan saja (hanya membaca, tidak mengubah apa pun):
+## Memory
+
+The idle desktop (no apps open) uses about **1.1 GB** with every effect on. The big users are the apps themselves (a browser with video, the Claude desktop app). Services this PC does not need were switched off; printing still works because CUPS starts on demand. To undo that: `bash ~/liquid-glass-project/scripts/stage26-ram-trim-rollback.sh`.
+
+## Going back
+
+Three levels, lightest first:
+
+1. **One part:** every row in [CHANGELOG.md](CHANGELOG.md) has its own *Rollback* column.
+2. **All desktop settings:** the Stage 0 backup and the restore commands at the end of the CHANGELOG ("Restore commands for the Stage 0 backup"). Tested.
+3. **The whole system:** Timeshift snapshots `2026-11-26_18-01-02` (before any change) and `2026-11-26_18-44-15` (before Steam).
+
+The `backup/`, `screenshots/`, `reports/` and `downloads/` folders exist only on the machine; they are not in this repository (personal data and third-party archives).
+
+## Folder map
+
+| Path | Contents |
+|---|---|
+| `CHANGELOG.md` | Every change, with how to undo it |
+| `INVENTORY.md` | Every component: version, source, location, and what was left out |
+| `SUMMARY.md` | Everything in one file: results, components, all stages, problems found |
+| `PHASE2_DESIGN.md` | The original design and why each component was chosen |
+| `extensions/`, `applets/`, `desklets/`, `apps/`, `standby/`, `theme/` | Code written for this project and the patched copies of third-party extensions |
+| `scripts/` | Every stage installer (with rollback), tests and diagnostics, including `phase6-verify.sh` |
+
+Read-only health check of the whole setup:
 
 ```bash
 bash ~/liquid-glass-project/scripts/phase6-verify.sh

@@ -1,103 +1,110 @@
-# Inventaris Liquid Glass desktop
+# Liquid Glass desktop: inventory
 
-Daftar semua yang terpasang untuk setup ini, beserta versi, sumber, lokasi, dan cara melepasnya. Status per 2026-11-28. Semua dipasang di level user (tanpa sudo), kecuali yang ditandai **sudo**.
+Everything installed for this setup, with version, source, location and how to remove it. Status as of 2026-11-28. Everything is user-level (no sudo) except items marked **sudo**.
 
-Sistem dasar (tidak diubah): Linux Mint 22.3, Cinnamon 6.6.9 (X11), kernel 7.0.0-43, Mesa/AMDGPU untuk RX 580, layar DisplayPort 1366×768 @ 59,86 Hz (satu-satunya mode monitor ini).
+Base system (not changed): Linux Mint 22.3, Cinnamon 6.6.9 (X11), kernel 7.0, Mesa/AMDGPU for an RX 580, DisplayPort screen 1366×768 @ 59.86 Hz (the monitor's only mode).
 
-## Extension Cinnamon (aktif)
+## Cinnamon extensions (enabled)
 
-| Nama | Versi | Sumber | Lokasi | Catatan |
+| Name | Version | Source | Location | Notes |
 |---|---|---|---|---|
-| Blur Cinnamon | 2.7.1 | https://github.com/klangman/BlurCinnamon (Spices) | `~/.local/share/cinnamon/extensions/BlurCinnamon@klangman` | Kaca blur. Umum: Liquid Glass (type 10), tint putih 14 % (dark) / 58 % (light). Popup dan tooltip: Dual Kawase (type 8) |
-| Centered Cinnamon Dock | 1.2 + **patch kita** | https://github.com/mostlynick3/centered-cinnamon-dock (Spices) | `…/extensions/centered-cinnamon-dock@mostlynick3` | Salinan patch: `extensions/centered-cinnamon-dock-patched.js`. Patch: tidak muncul di atas game, dock naik dari bawah, sudut 18/14 px, garis cahaya |
-| Mac Dock FX | 1.10 | buatan sendiri, `extensions/mac-dock-fx@liquid-glass` | `…/extensions/mac-dock-fx@liquid-glass` | Magnification, ikon tajam, bounce, titik app, animasi menu, notifikasi, dan resize menu |
-| Rounded Corners | 1.0.2 | https://github.com/klangman/CinnamonRoundedCorners (Spices) | `…/extensions/RoundedCorners@klangman` | Sudut jendela 12 px |
-| Compiz Windows Effect | 2 | https://github.com/linuxmint/cinnamon-spices-extensions | `…/extensions/compiz-windows-effect@hermes83.github.com` | Wobbly windows |
+| Blur Cinnamon | 2.7.1 | https://github.com/klangman/BlurCinnamon (Spices) | `~/.local/share/cinnamon/extensions/BlurCinnamon@klangman` | Glass blur. General: Liquid Glass (type 10), white tint 14 % (dark) / 58 % (light). Popups and tooltips: Dual Kawase (type 8) |
+| Centered Cinnamon Dock | 1.2 + **our patch** | https://github.com/mostlynick3/centered-cinnamon-dock (Spices) | `…/extensions/centered-cinnamon-dock@mostlynick3` | Patched copy: `extensions/centered-cinnamon-dock-patched.js` (the Stage 28 version). Patch: never over games, the dock rises from below, 18/14 px corners, light rim. Settings: float 10 px, hide delay 5.5 s, hides over maximized/fullscreen windows |
+| Mac Dock FX | 1.12 | written here, `extensions/mac-dock-fx@liquid-glass` | `…/extensions/mac-dock-fx@liquid-glass` | Magnification (paused while the dock moves), sharp icons, bounce, app dots, menu animation, notifications, menu resize |
+| Magic Lamp Effect | 1.0.0 (commit `886a883`) + **our patch** | https://github.com/klangman/CinnamonMagicLamp | `…/extensions/CinnamonMagicLamp@klangman` | Patched copy: `extensions/magic-lamp-patched.js`. Genie into the dock icon, 340 ms, symmetric easing, fade at the icon end, grid 8×24 |
+| Glass Motion | 1.0 | written here, `extensions/glass-motion@liquid-glass` | `…/extensions/glass-motion@liquid-glass` | Open, close, maximize, unmaximize, tile animations (replaces Cinnamon's own handlers while enabled) |
+| Windows Keys | 1.0 | written here, `extensions/windows-keys@liquid-glass` | `…/extensions/windows-keys@liquid-glass` | Win+↓, Win+M / Win+Shift+M, Win+A, Win+I, Ctrl+Shift+Esc |
+| Rounded Corners | 1.0.2 | https://github.com/klangman/CinnamonRoundedCorners (Spices) | `…/extensions/RoundedCorners@klangman` | 12 px window corners |
+| Compiz Windows Effect | 2 | https://github.com/linuxmint/cinnamon-spices-extensions | `…/extensions/compiz-windows-effect@hermes83.github.com` | Wobbly windows (moves only; its maximize wobble is off) |
 
-Terpasang tapi **tidak aktif** (sudah ada dari tahap awal, boleh dihapus): CinnamonBurnMyWindows 1.2.1, transparent-panels 4.0.
+Installed but **not enabled** (from the early stages, safe to delete): CinnamonBurnMyWindows 1.2.1, transparent-panels 4.0.
 
 ## Applet
 
-| Nama | Versi | Sumber | Isi |
+| Name | Version | Source | Contents |
 |---|---|---|---|
-| Control Center | 1.0 | buatan sendiri, `applets/control-center@liquid-glass` | Wi-Fi, Do Not Disturb, Night Light, Gaming Mode, Microphone, Appearance (light/dark), Screenshot, Display, Wallpaper, Settings, volume |
+| Control Center | 1.0 | written here, `applets/control-center@liquid-glass` | Wi-Fi, Do Not Disturb, Night Light, Gaming Mode, Microphone, Appearance (light/dark), StandBy, Sleep, Screenshot, Display, Wallpaper, Settings, volume |
 
 ## Desklet
 
-| Nama | Versi | Sumber | Isi |
+| Name | Version | Source | Contents |
 |---|---|---|---|
-| Glass Widgets | 1.0 | buatan sendiri, `desklets/glass-widgets@liquid-glass` | Jam, kalender, sistem, musik yang diputar (4 instance di kanan atas desktop) |
+| Glass Widgets | 1.1 | written here, `desklets/glass-widgets@liquid-glass` | Clock, calendar, system, now playing (4 instances at the top right of the desktop) |
 
-## Tema, ikon, kursor, font
+## Themes, icons, cursor, fonts
 
-| Komponen | Versi / commit | Sumber | Lisensi |
+| Component | Version / commit | Source | Licence |
 |---|---|---|---|
-| MacTahoe GTK + window theme (Dark dan Light) | commit `1e45e19` (2026-09-28) | https://github.com/vinceliuice/MacTahoe-gtk-theme | MIT |
-| LiquidGlass-Dark / LiquidGlass-Light (shell Cinnamon) | buatan sendiri | MacTahoe + `theme/liquidglass-overrides.css` (+ `-light.css`) | – |
+| MacTahoe GTK + window theme (Dark and Light) | commit `1e45e19` (2026-09-28) | https://github.com/vinceliuice/MacTahoe-gtk-theme | MIT |
+| MacTahoe for GTK4/libadwaita apps | same build | `~/.config/gtk-4.0/MacTahoe-{Dark,Light}` + an import in `~/.config/gtk-4.0/gtk.css` (switched by `glass-appearance`) | MIT |
+| LiquidGlass-Dark / LiquidGlass-Light (Cinnamon shell) | written here | MacTahoe + `theme/liquidglass-overrides.css` (+ `-light.css`) | – |
 | WhiteSur icon theme (WhiteSur, WhiteSur-dark) | commit `73d8040` (2026-09-10) | https://github.com/vinceliuice/WhiteSur-icon-theme | GPL-3.0 |
 | WhiteSur cursors | commit `e190baf` (2025-04-05) | https://github.com/vinceliuice/WhiteSur-cursors | GPL-3.0 |
-| Inter / Inter Display (jam lock screen) | 4.0 (`fonts-inter`, apt) | https://rsms.me/inter | OFL |
-| Lock screen | buatan sendiri | `theme/lockscreen-gtk.css` → `~/.config/gtk-3.0/gtk.css` | – |
+| Inter / Inter Display (lock-screen clock) | 4.0 (`fonts-inter`, apt) | https://rsms.me/inter | OFL |
+| Lock screen | written here | `theme/lockscreen-gtk.css` → `~/.config/gtk-3.0/gtk.css` | – |
+| Menu logo (eye) | written here | `theme/icons/liquid-glass-eye-symbolic.svg` | – |
 
-## Script
+## Scripts
 
-| Perintah | Lokasi | Fungsi |
+| Command | Location | Purpose |
 |---|---|---|
-| `glass-appearance light\|dark\|toggle\|status` | `~/.local/bin` (source: `scripts/glass-appearance`) | Ganti seluruh tampilan antara kaca terang dan gelap |
-| `glass-profile gaming\|daily\|status` | `~/.local/bin` (source: `scripts/glass-profile`) | Matikan atau nyalakan efek berat untuk main game (dipanggil otomatis oleh GameMode) |
-| `glass-preset classic\|ziuus\|status` | `~/.local/bin` (source: `scripts/glass-preset`) | Ganti gaya Liquid Glass (Blur Cinnamon) |
-| `glass-widgets-editor` (app **Widgets**) | `~/.local/bin`, `~/.local/share/glass-widgets/` (source: `apps/glass-widgets-editor/`) | Atur widget desktop |
-| `glass-standby` | `~/.local/bin` (source: `scripts/glass-standby`, `standby/standby.html`) | Jam StandBy layar penuh, 6 gaya (termasuk widget kaca) |
-| `glass-idle` | `~/.local/bin`, autostart | 15 menit idle → StandBy, 60 menit → sleep |
-| `phase6-verify.sh` | `scripts/` | Cek kesehatan setup, hanya membaca |
+| `glass-appearance light\|dark\|toggle\|status` | `~/.local/bin` (source `scripts/glass-appearance`) | Switch the whole look between light and dark glass |
+| `glass-profile gaming\|daily\|status` | `~/.local/bin` (source `scripts/glass-profile`) | Turn heavy effects off/on for games (called by GameMode) |
+| `glass-preset classic\|ziuus\|status` | `~/.local/bin` (source `scripts/glass-preset`) | Switch the Liquid Glass style (Blur Cinnamon) |
+| `glass-widgets-editor` (**Widgets** app) | `~/.local/bin`, `~/.local/share/glass-widgets/` (source `apps/glass-widgets-editor/`) | Arrange the desktop widgets |
+| `glass-standby` | `~/.local/bin` (source `scripts/glass-standby`, `standby/standby.html`) | Full-screen StandBy clock, 6 faces |
+| `glass-idle` | `~/.local/bin`, autostart | 15 idle minutes → StandBy, 60 → sleep |
+| `restart-cinnamon.sh` | `scripts/` | Restart Cinnamon once and wait for it (applies dock settings) |
+| `phase6-verify.sh` | `scripts/` | Read-only health check |
 
-## Aplikasi
+## Applications
 
-| App | Versi | Sumber | Lokasi |
+| App | Version | Source | Location |
 |---|---|---|---|
 | LocalSend | 1.19.0 | https://localsend.org | `~/.local/opt/localsend_app` |
 | Nuclear | 1.56.4 | https://github.com/nukeop/nuclear | `~/.local/opt/nuclear` |
 | OpenCode Desktop | 2.4.2 | https://opencode.ai | `~/.local/opt/opencode-desktop/OpenCode.AppImage` |
-| OpenCode CLI | 2.4.2 | https://opencode.ai | `~/.opencode/bin/opencode` (1.18.4 lama dibackup) |
+| OpenCode CLI | 2.4.2 | https://opencode.ai | `~/.opencode/bin/opencode` |
 | Steam | `steam-installer` 1.0.0.79 (apt, **sudo**) | Ubuntu multiverse | `~/.steam/debian-installation` |
-| Proton | Experimental (default untuk semua game) | Valve | library Steam |
-| GameMode | 1.8.1 (apt, **sudo**) | Ubuntu | `~/.config/gamemode.ini` memanggil `glass-profile` |
+| Proton | Experimental (default for all games) | Valve | Steam library |
+| GameMode | 1.8.1 (apt, **sudo**) | Ubuntu | `~/.config/gamemode.ini` calls `glass-profile` |
 | Vulkan 32-bit (`mesa-vulkan-drivers:i386`) | apt, **sudo** | Ubuntu | – |
 
-Sudah dicoba lalu dilepas: SoulSync, Pear (installer-nya disimpan di `downloads/`).
-Di luar project ini: launcher lama `Localsend_App` (LocalSend 1.18.2 di `~/Downloads`) adalah milikmu sendiri dan tidak diubah.
+Tried and removed: SoulSync, Pear.
 
-## Perubahan level sistem (sudo)
+## System-level changes (sudo)
 
-| File | Isi | Undo |
+| File | Purpose | Undo |
 |---|---|---|
-| `/etc/udev/rules.d/90-liquid-glass-ignore-dead-disk.rules` | Mengabaikan disk Seagate ST9500325AS yang rusak (terbaca 0 byte) supaya Suspend/Sleep tidak gagal | `sudo rm` file itu, lalu reboot |
-| `/usr/lib/systemd/system-sleep/liquid-glass-gpu-fan` | Setelah bangun dari sleep, kontrol kipas otomatis RX 580 dipasang ulang (kalau tidak, kipas hampir full RPM) | `sudo rm` file itu |
-| Layanan sistem dimatikan: cups-browsed, touchegg, ModemManager, kerneloops; cups jadi on-demand | Hemat RAM, tidak dipakai di PC ini | `scripts/stage26-ram-trim-rollback.sh` |
+| `/etc/udev/rules.d/90-liquid-glass-ignore-dead-disk.rules` | Ignores a dead Seagate ST9500325AS disk (reads as 0 bytes) so Suspend/Sleep does not fail | `sudo rm` the file, then reboot |
+| `/usr/lib/systemd/system-sleep/liquid-glass-gpu-fan` | After waking from sleep, re-installs the RX 580's automatic fan control (otherwise the fan runs near full speed) | `sudo rm` the file |
+| Services switched off: cups-browsed, touchegg, ModemManager, kerneloops; cups made on-demand | Saves RAM; not used on this PC | `scripts/stage26-ram-trim-rollback.sh` |
 
-## Setting penting
+## Important settings
 
-| Setting | Nilai |
+| Setting | Value |
 |---|---|
-| Panel | `1:0:bottom` (dock, 50 px) dan `2:0:top` (top bar, 28 px); auto-hide bawaan Cinnamon **mati** (`['1:false', '2:false']`), dock yang mengatur sembunyi/muncul |
-| Alt+Tab | `icons`, kaca |
-| Shortcut | Super = menu, Super+Space = cari, Super+D = show desktop |
-| Menu | 665×425, animasi nyala |
-| Tombol jendela | `close,minimize,maximize:` (traffic light di kiri) |
+| Panels | `1:0:bottom` (dock, 50 px) and `2:0:top` (top bar, 28 px); Cinnamon's own panel auto-hide **off** (`['1:false', '2:false']`), the dock handles hiding itself |
+| Alt+Tab | `icons`, glass |
+| Shortcuts | Super = menu, Super+Space = search, Super+D = show desktop, plus the Windows-style set (README) |
+| Menu | 665×425, animation on |
+| Window buttons | `close,minimize,maximize:` (traffic lights on the left) |
+| Claude desktop app | Autostart off (saves ~1.4 GB at login) |
 
-## Tidak dikerjakan (dan alasannya)
+## Not done (and why)
 
-| Item | Alasan |
+| Item | Reason |
 |---|---|
-| Tes RaceRoom | Update 75 GB tertahan karena PC masih pakai tethering HP. Lanjutkan setelah pakai Wi-Fi/LAN: buka Steam, biarkan update selesai, jalankan dengan Proton Experimental |
-| Heroic Games Launcher | Hanya berguna kalau punya game Epic/GOG/Amazon. Tinggal bilang kalau perlu |
-| MangoHud | Butuh `sudo apt install mangohud` (kamu yang ketik password). Opsional, untuk overlay FPS |
-| Gamescope | Tidak perlu: monitor 60 Hz tunggal, game fullscreen sudah jalan tanpa compositor lewat Gaming Mode |
-| Dynamic Island | Tidak dipasang: kontrol musik sudah ada di widget Now Playing dan applet suara. Widget desktop dibuat ringan sebagai desklet Cinnamon (Stage 27) |
+| RaceRoom test | A 75 GB update was waiting for a better connection. Let Steam finish it, then play with Proton Experimental |
+| Dock that always auto-hides | In that mode the dock extension stops managing the panel (it never hides, see CHANGELOG Stages 35–37). Not understood yet |
+| Heroic Games Launcher | Only useful with Epic/GOG/Amazon games |
+| MangoHud | Needs `sudo apt install mangohud`; optional FPS overlay |
+| Gamescope | Not needed: one 60 Hz monitor, fullscreen games already run without the compositor in Gaming Mode |
+| Dynamic Island | Music controls are already in the Now Playing widget and the sound applet |
 
-## Backup dan rollback
+## Backup and rollback
 
-- Setiap tahap punya folder di `backup/` (dari `stage0-20261126-175933` sampai `stage20-20261128-124419`). Tidak ada yang dihapus otomatis.
-- Rollback per perubahan: kolom *Rollback* di [CHANGELOG.md](CHANGELOG.md).
-- Kembali ke tampilan awal: perintah restore Stage 0 di akhir CHANGELOG. **Sudah dites 2026-11-28**: tema asli (WhiteSur-Dark, Mint-Y-Dark-Aqua, Mint-Y, Pebble-Slate, Yaru) dipasang, lalu tampilan Liquid Glass dikembalikan, dan semua nilai kembali persis (`reports/stage21-final.txt`, `screenshots/stage21-rollback-pair.png`).
-- Seluruh sistem: snapshot Timeshift `2026-11-26_18-01-02` (sebelum semua perubahan) dan `2026-11-26_18-44-15` (sebelum Steam).
+- Every stage has a folder in `backup/` on the machine (not in this repository). None is deleted automatically.
+- Per change: the *Rollback* column in [CHANGELOG.md](CHANGELOG.md).
+- Back to the original look: the Stage 0 restore commands at the end of the CHANGELOG. **Tested 2026-11-28**: the original themes were applied, then the Liquid Glass look was restored, and every value came back exactly.
+- Whole system: Timeshift snapshots `2026-11-26_18-01-02` (before any change) and `2026-11-26_18-44-15` (before Steam).
