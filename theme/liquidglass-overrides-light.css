@@ -1,0 +1,90 @@
+/* ===== Liquid Glass LIGHT (stage 20) =====
+   Appended after liquidglass-overrides.css onto a copy of MacTahoe-Light/cinnamon.
+   Bright frosted glass with dark text. The glass is opaque enough to stay readable on
+   both bright and dark wallpapers. Blur Cinnamon's tint colours are switched to white by
+   ~/.local/bin/glass-appearance at the same time. */
+
+/* top-bar pill + dock: dark text and symbolic icons on light glass */
+.panel-top, .panel-bottom, .panel-left, .panel-right {
+  color: #1d1d1f;
+  background-color: rgba(255, 255, 255, 0.30);
+  box-shadow: none;
+}
+.panel-top .applet-label, .panel-bottom .applet-label,
+.panel-top .applet-icon, .panel-bottom .applet-icon,
+.panel-top .system-status-icon, .panel-bottom .system-status-icon,
+.panel-top .panel-button, .panel-top .panel-status-button {
+  color: #1d1d1f;
+}
+.lg-dock-dot { background-color: rgba(0, 0, 0, 0.62); }
+.grouped-window-list-thumbnail-menu { border: 1px solid rgba(255, 255, 255, 0.70); }
+
+/* menus, OSD, notifications, tooltips */
+.menu,
+.popup-menu,
+.popup-combo-menu {
+  background-color: rgba(250, 250, 252, 0.70);
+  border: 1px solid rgba(255, 255, 255, 0.75);
+  color: #1d1d1f;
+}
+.media-keys-osd,
+.osd-window,
+.info-osd {
+  background-color: rgba(250, 250, 252, 0.55);
+  border: 1px solid rgba(255, 255, 255, 0.70);
+  color: #1d1d1f;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.18);
+}
+#notification {
+  background-color: rgba(250, 250, 252, 0.62);
+  border: 1px solid rgba(255, 255, 255, 0.75);
+  color: #1d1d1f;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.18);
+}
+.tooltip {
+  background-color: rgba(250, 250, 252, 0.80);
+  border: 1px solid rgba(255, 255, 255, 0.70);
+  color: #1d1d1f;
+}
+
+/* Control Center */
+.lg-cc-tile { background-color: rgba(0, 0, 0, 0.05); }
+.lg-cc-tile:hover { background-color: rgba(0, 0, 0, 0.09); }
+.lg-cc-tile:active { background-color: rgba(0, 0, 0, 0.13); }
+.lg-cc-bubble { background-color: rgba(0, 0, 0, 0.08); }
+.lg-cc-bubble.lg-cc-on { background-color: rgba(0, 122, 255, 0.95); color: #ffffff; }
+.lg-cc-sub { color: rgba(0, 0, 0, 0.55); }
+.lg-cc-card { background-color: rgba(0, 0, 0, 0.05); }
+.lg-cc-mute:hover { background-color: rgba(0, 0, 0, 0.08); }
+
+/* Alt+Tab */
+.switcher-list {
+  background-color: rgba(250, 250, 252, 0.58);
+  border: 1px solid rgba(255, 255, 255, 0.75);
+  color: #1d1d1f;
+}
+.switcher-list .item-box:selected { background-color: rgba(0, 0, 0, 0.08); }
+.switcher-list .item-box:outlined { border: 1px solid rgba(0, 0, 0, 0.25); }
+.switcher-list .item-box:selected,
+.switcher-list .item-box:selected StLabel { color: #1d1d1f; }
+
+/* top-bar buttons: MacTahoe-Light draws hover/pressed as white text on a white tint */
+.applet-box:hover { color: #1d1d1f; background-color: rgba(0, 0, 0, 0.08); }
+.applet-box:checked, .applet-box:checked:hover { color: #1d1d1f; background-color: rgba(0, 0, 0, 0.12); }
+.applet-box:checked .applet-label, .applet-box:checked .applet-icon,
+.applet-box:hover .applet-label, .applet-box:hover .applet-icon { color: #1d1d1f; }
+
+/* Glass Widgets desklet */
+.lg-widget { background-color: rgba(250, 250, 252, 0.55); border: 1px solid rgba(255, 255, 255, 0.75); color: #1d1d1f; }
+.lg-widget-title { color: rgba(0, 0, 0, 0.5); }
+.lg-widget-sub { color: rgba(0, 0, 0, 0.6); }
+.lg-widget-date { color: #007aff; }
+.lg-widget-wd { color: rgba(0, 0, 0, 0.45); }
+.lg-widget-dim { color: rgba(0, 0, 0, 0.25); }
+.lg-widget-track { background-color: rgba(0, 0, 0, 0.10); }
+.lg-widget-art { background-color: rgba(0, 0, 0, 0.08); }
+.lg-widget-btn { color: #1d1d1f; }
+.lg-widget-btn:hover { background-color: rgba(0, 0, 0, 0.08); }
+.lg-widget-btn:active { background-color: rgba(0, 0, 0, 0.14); }
+
+.desklet-drag-placeholder { border: 1px solid rgba(0, 0, 0, 0.12); background-color: rgba(0, 0, 0, 0.04); }

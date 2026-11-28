@@ -1,0 +1,175 @@
+
+/* ===== Liquid Glass overrides (liquid-glass-project) =====
+   Appended to a COPY of the base theme's cinnamon.css (MacTahoe-Dark since stage 12).
+   Dock styled after macOS Tahoe / ryohsuke1231/liquid-glass: icons sit directly on the glass,
+   no tiles behind them; open apps get a small dot (drawn by the Mac Dock FX extension). */
+
+/* Dock items: no tile, no box, no underline in any state */
+.grouped-window-list-item-box,
+.grouped-window-list-item-box:active,
+.grouped-window-list-item-box:active:hover,
+.grouped-window-list-item-box:hover,
+.grouped-window-list-item-box:focus,
+.grouped-window-list-item-box:focus:hover,
+.grouped-window-list-item-box:checked {
+  padding: 0 5px;
+  margin: 0 1px;  /* stage 37: was 4px 1px, pushed the icons below the pill centre */
+  border-radius: 12px;
+  border-width: 0;
+  border-color: transparent;
+  background-color: transparent;
+  background-image: none;
+  box-shadow: none;
+  transition-duration: 150;
+}
+.grouped-window-list-item-box.top,
+.grouped-window-list-item-box.bottom,
+.grouped-window-list-item-box.left,
+.grouped-window-list-item-box.right {
+  border-width: 0;
+  background-image: none;
+}
+/* app asking for attention: a faint warm glow instead of a solid tile */
+.grouped-window-list-item-demands-attention {
+  background-color: rgba(255, 149, 0, 0.22);
+  border-radius: 14px;
+}
+/* window preview pop-up on hover */
+.grouped-window-list-thumbnail-menu {
+  border-radius: 18px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+}
+.grouped-window-list-thumbnail-menu .item-box {
+  border-radius: 12px;
+}
+
+/* ===== Unified glass surfaces (stage 13) =====
+   One look everywhere, matching the dock and the top-bar pill: translucent dark glass so the
+   Blur Cinnamon effect shows through, the same thin white light rim, round corners, soft shadow.
+   (MacTahoe drew menus with a 75 % opaque border-image and OSD/notifications at 96 %.) */
+.menu,
+.popup-menu,
+.popup-combo-menu {
+  border-image: none;
+  background-color: rgba(22, 22, 26, 0.58);
+  border: 1px solid rgba(255, 255, 255, 0.20);
+  border-radius: 18px;
+  /* no CSS shadow: St blurs box-shadows on the CPU and redoes it on every size change, which made
+     resizing the main menu drop to ~4 fps (stage 17). The light rim defines the edge instead. */
+  box-shadow: none;
+  padding: 6px;
+}
+.media-keys-osd,
+.osd-window,
+.info-osd {
+  background-color: rgba(22, 22, 26, 0.40);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.30);
+}
+#notification {
+  background-color: rgba(22, 22, 26, 0.45);
+  border: 1px solid rgba(255, 255, 255, 0.20);
+  border-radius: 22px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.30);
+}
+.tooltip {
+  background-color: rgba(22, 22, 26, 0.62);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 10px;
+  padding: 4px 10px;
+}
+
+/* ===== Classes used by our own extensions/applets (stage 20) =====
+   Colours live here (not inline in the JS) so LiquidGlass-Light can restyle them. */
+.lg-dock-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 3px;
+  background-color: rgba(255, 255, 255, 0.85);
+}
+.lg-cc-tile {
+  border-radius: 16px;
+  background-color: rgba(255, 255, 255, 0.09);
+  transition-duration: 120;
+}
+.lg-cc-tile:hover { background-color: rgba(255, 255, 255, 0.15); }
+.lg-cc-tile:active { background-color: rgba(255, 255, 255, 0.20); }
+.lg-cc-wide { padding: 9px 12px; min-width: 146px; }
+.lg-cc-small { padding: 10px 4px; min-width: 72px; }
+.lg-cc-bubble {
+  border-radius: 99px;
+  padding: 7px;
+  background-color: rgba(255, 255, 255, 0.14);
+}
+.lg-cc-bubble.lg-cc-on { background-color: rgba(10, 132, 255, 0.92); color: #ffffff; }
+.lg-cc-title { font-weight: bold; font-size: 9.5pt; }
+.lg-cc-sub { font-size: 8.5pt; color: rgba(255, 255, 255, 0.65); }
+.lg-cc-card {
+  border-radius: 18px;
+  background-color: rgba(255, 255, 255, 0.09);
+  padding: 10px 12px 6px 12px;
+  spacing: 2px;
+}
+.lg-cc-mute { border-radius: 99px; padding: 4px; }
+.lg-cc-mute:hover { background-color: rgba(255, 255, 255, 0.12); }
+
+/* ===== Alt+Tab switcher (stage 20): same glass as the menus ===== */
+.switcher-list {
+  background-color: rgba(22, 22, 26, 0.50);
+  border: 1px solid rgba(255, 255, 255, 0.20);
+  border-radius: 24px;
+  padding: 14px;
+  box-shadow: none;
+}
+.switcher-list .item-box { border-radius: 16px; padding: 8px; }
+.switcher-list .item-box:selected { background-color: rgba(255, 255, 255, 0.16); }
+.switcher-list .item-box:outlined { border: 1px solid rgba(255, 255, 255, 0.35); border-radius: 16px; }
+
+/* ===== Glass Widgets desklet (stage 27) ===== */
+.lg-widget {
+  width: 260px;
+  padding: 14px 20px 15px 20px;
+  border-radius: 22px;
+  /* lighter tint than before so Blur's liquid glass (edge refraction) shows through; static size, so the
+     CSS shadow is computed once */
+  background-color: rgba(22, 22, 26, 0.24);
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.35);
+  color: #ffffff;
+  spacing: 4px;
+}
+.lg-widget-title { font-size: 8pt; font-weight: bold; letter-spacing: 1px; color: rgba(255, 255, 255, 0.55); }
+.lg-widget-sub { font-size: 9pt; color: rgba(255, 255, 255, 0.65); }
+.lg-widget-value { font-size: 9pt; font-weight: bold; }
+.lg-widget-date { font-family: Inter, sans-serif; font-size: 9.5pt; font-weight: bold; color: #0a84ff; letter-spacing: 0.5px; }
+.lg-widget-time { font-family: "Inter Display", Inter, sans-serif; font-size: 34pt; font-weight: bold; letter-spacing: -1px; }
+/* calendar */
+.lg-widget-head { padding-bottom: 6px; }
+.lg-widget-month { font-size: 10pt; font-weight: bold; color: #ff453a; letter-spacing: 1px; }
+.lg-widget-cell { width: 31px; height: 20px; text-align: center; font-size: 9pt; font-weight: bold; padding-top: 3px; }
+.lg-widget-wd { font-size: 7.5pt; color: rgba(255, 255, 255, 0.5); }
+.lg-widget-dim { color: rgba(255, 255, 255, 0.28); }
+.lg-widget-today { background-color: #ff453a; border-radius: 11px; color: #ffffff; }
+/* system */
+.lg-widget-line { spacing: 3px; padding-top: 3px; }
+.lg-widget-track { height: 6px; border-radius: 3px; background-color: rgba(255, 255, 255, 0.14); }
+.lg-widget-fill { height: 6px; border-radius: 3px; background-color: #0a84ff; }
+.lg-widget-fill-ram { background-color: #30d158; }
+.lg-widget-fill-gpuc { background-color: #ff9f0a; }
+.lg-widget-fill-cpuc { background-color: #ff375f; }
+.lg-widget-fill-disk { background-color: #bf5af2; }
+/* now playing */
+.lg-widget-musicrow { spacing: 14px; }
+.lg-widget-art { width: 64px; height: 64px; border-radius: 14px; background-color: rgba(255, 255, 255, 0.12); }
+.lg-widget-songtitle { font-size: 10.5pt; font-weight: bold; }
+.lg-widget-controls { spacing: 22px; padding-top: 4px; }
+.lg-widget-btn { padding: 7px; border-radius: 99px; color: #ffffff; }
+.lg-widget-btn:hover { background-color: rgba(255, 255, 255, 0.14); }
+.lg-widget-btn:active { background-color: rgba(255, 255, 255, 0.22); }
+
+/* desklet drag placeholder (stage 28c): no blue box while a widget is dragged, just a faint glass ghost */
+.desklet-drag-placeholder {
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 22px;
+  background-color: rgba(255, 255, 255, 0.06);
+}

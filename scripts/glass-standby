@@ -1,0 +1,278 @@
+#!/usr/bin/python3
+"""glass-standby: full-screen StandBy clock for the Liquid Glass desktop (liquid-glass-project).
+
+  glass-standby          open it yourself (leaving just closes it)
+  glass-standby --idle   opened by glass-idle after you were away; leaving shows the lock screen
+
+Six faces (liquid glass, widgets, glass dial, analog, bold, aurora). Left/right arrows or the scroll wheel change the
+face (remembered in ~/.config/glass-standby/config.json); any other key, a click or moving the
+mouse leaves. It closes by itself when the PC goes to sleep or the screen locks.
+"""
+import glob
+import json
+import os
+import subprocess
+import sys
+import urllib.parse
+
+import gi
+gi.require_version('Gtk', '3.0')
+gi.require_version('Gdk', '3.0')
+gi.require_version('GdkX11', '3.0')
+gi.require_version('WebKit2', '4.1')
+from gi.repository import Gdk, GdkX11, Gio, GLib, Gtk, WebKit2  # noqa: E402
+
+HTML = os.path.join(GLib.get_user_data_dir(), 'glass-standby', 'standby.html')
+CONF = os.path.join(GLib.get_user_config_dir(), 'glass-standby', 'config.json')
+FACES = ('glass', 'widgets', 'glassdial', 'analog', 'bold', 'aurora')
+
+
+def load_conf():
+    try:
+        with open(CONF) as f:
+            return json.load(f)
+    except Exception:
+        return {}
+
+
+def save_conf(conf):
+    os.makedirs(os.path.dirname(CONF), exist_ok=True)
+    tmp = CONF + '.tmp'
+    with open(tmp, 'w') as f:
+        json.dump(conf, f, indent=2)
+    os.replace(tmp, CONF)
+
+
+class StandBy(Gtk.Application):
+    def __init__(self):
+        super().__init__(application_id='org.liquidglass.StandBy',
+                         flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE)
+        self.win = None
+        self.idle_mode = False
+        self.leaving = False
+        self.locked_seen = False
+        self.subs = []
+        self.view = None
+        self.cpu_prev = None
+
+    def do_command_line(self, cmdline):
+        if self.win is None:
+            self.idle_mode = '--idle' in cmdline.get_arguments()[1:]
+            self.no_lock = os.environ.get('GLASS_STANDBY_NOLOCK') == '1'   # tests only
+        self.activate()
+        return 0
+
+    def do_activate(self):
+        if self.win is not None:
+            self.win.present()
+            return
+        conf = load_conf()
+        face = conf.get('face') if conf.get('face') in FACES else 'glass'
+        bg = Gio.Settings.new('org.cinnamon.desktop.background').get_string('picture-uri')
+        h24 = Gio.Settings.new('org.cinnamon.desktop.interface').get_boolean('clock-use-24h')
+        params = urllib.parse.urlencode({'face': face, 'wallpaper': bg, 'h24': int(h24),
+                                         'hint': 0 if self.idle_mode else 1, 'lock': int(self.idle_mode),
+                                         'hold': os.environ.get('GLASS_STANDBY_HOLD', '0'),
+                                         'name': GLib.get_real_name() or GLib.get_user_name()})
+
+        ucm = WebKit2.UserContentManager()
+        ucm.register_script_message_handler('standby')
+        ucm.connect('script-message-received::standby', self.on_message)
+        view = WebKit2.WebView.new_with_user_content_manager(ucm)
+        s = view.get_settings()
+        s.set_allow_file_access_from_file_urls(True)
+        s.set_allow_universal_access_from_file_urls(True)
+        s.set_enable_developer_extras(False)
+        s.set_hardware_acceleration_policy(WebKit2.HardwareAccelerationPolicy.ALWAYS)   # smooth transforms
+        view.set_background_color(Gdk.RGBA(0, 0, 0, 1))
+        view.connect('context-menu', lambda *a: True)
+        view.load_uri(GLib.filename_to_uri(HTML) + '#' + params)
+        self.view = view
+        # live data for the Widgets face: now playing (MPRIS), CPU, RAM, GPU temperature
+        GLib.timeout_add(900, self.push_data)
+        GLib.timeout_add_seconds(2, self.push_data)
+
+        win = Gtk.ApplicationWindow(application=self, title='StandBy')
+        win.set_decorated(False)
+        win.add(view)
+        win.fullscreen()
+        win.set_keep_above(True)
+        win.show_all()
+        view.grab_focus()
+        self.win = win
+        # a window opened from a background timer may not get keyboard focus: ask the window manager
+        GLib.timeout_add(350, self.take_focus)
+
+        # close by itself when the PC goes to sleep (the lock screen comes from Cinnamon) or the screen locks
+        try:
+            sysbus = Gio.bus_get_sync(Gio.BusType.SYSTEM)
+            self.subs.append((sysbus, sysbus.signal_subscribe(
+                'org.freedesktop.login1', 'org.freedesktop.login1.Manager', 'PrepareForSleep',
+                '/org/freedesktop/login1', None, Gio.DBusSignalFlags.NONE,
+                lambda *a: a[5].unpack()[0] and self.close(lock=False))))
+        except Exception:
+            pass
+        try:
+            sbus = Gio.bus_get_sync(Gio.BusType.SESSION)
+            self.subs.append((sbus, sbus.signal_subscribe(
+                'org.cinnamon.ScreenSaver', 'org.cinnamon.ScreenSaver', 'ActiveChanged',
+                '/org/cinnamon/ScreenSaver', None, Gio.DBusSignalFlags.NONE,
+                lambda *a: a[5].unpack()[0] and self.on_locked())))
+        except Exception:
+            pass
+
+    def on_locked(self):
+        if not self.leaving:          # locked for another reason: just go
+            self.leaving = True
+            self.quit()
+            return
+        # our own lock is up; the nudges started in close() wake its password field at once.
+        self.locked_seen = True
+        GLib.timeout_add(350, self.quit)
+
+    def nudge(self):
+        """Move the pointer 1 px and back. Started together with the lock command and repeated every 40 ms
+        until the lock screen is up (plus a few more), so its password field appears in the very first
+        frames instead of after a visible gap. The page has already faded in a copy at the same pixels."""
+        self.nudges += 1
+        try:
+            from Xlib import X, display
+            from Xlib.ext import xtest
+            if not hasattr(self, '_xd'):
+                self._xd = display.Display()
+            d = self._xd
+            p = d.screen().root.query_pointer()
+            xtest.fake_input(d, X.MotionNotify, x=p.root_x + 1, y=p.root_y); d.sync()
+            xtest.fake_input(d, X.MotionNotify, x=p.root_x, y=p.root_y); d.sync()
+        except Exception:
+            pass
+        if self.locked_seen:
+            self.after_lock += 1
+        return self.after_lock < 4 and self.nudges < 75
+
+    # ---- live data for the Widgets face ----
+    def push_data(self):
+        if self.leaving or self.view is None:
+            return False
+        data = {'music': self.now_playing(), 'cpu': self.cpu(), 'ram': self.ram(), 'gpu_temp': self.gpu_temp()}
+        try:
+            self.view.evaluate_javascript('window.lgData && lgData(%s)' % json.dumps(data), -1, None, None, None, None, None)
+        except Exception:
+            pass
+        return True
+
+    def now_playing(self):
+        try:
+            bus = Gio.bus_get_sync(Gio.BusType.SESSION)
+            names = bus.call_sync('org.freedesktop.DBus', '/org/freedesktop/DBus', 'org.freedesktop.DBus',
+                                  'ListNames', None, None, Gio.DBusCallFlags.NONE, 500, None).unpack()[0]
+            best = None
+            for n in names:
+                if not n.startswith('org.mpris.MediaPlayer2.'):
+                    continue
+                def prop(iface, key):
+                    return bus.call_sync(n, '/org/mpris/MediaPlayer2', 'org.freedesktop.DBus.Properties', 'Get',
+                                         GLib.Variant('(ss)', (iface, key)), None, Gio.DBusCallFlags.NONE,
+                                         500, None).unpack()[0]
+                status = prop('org.mpris.MediaPlayer2.Player', 'PlaybackStatus')
+                if status == 'Stopped':
+                    continue
+                md = prop('org.mpris.MediaPlayer2.Player', 'Metadata')
+                try:
+                    ident = prop('org.mpris.MediaPlayer2', 'Identity')
+                except Exception:
+                    ident = n.split('.')[3]
+                art = md.get('mpris:artUrl', '')
+                item = {'title': md.get('xesam:title', ''), 'artist': ', '.join(md.get('xesam:artist', []) or []),
+                        'art': art if art.startswith(('file://', 'http://', 'https://')) else '',
+                        'status': status, 'player': ident}
+                if best is None or (status == 'Playing' and best['status'] != 'Playing'):
+                    best = item
+            return best
+        except Exception:
+            return None
+
+    def cpu(self):
+        try:
+            with open('/proc/stat') as f:
+                v = [int(x) for x in f.readline().split()[1:]]
+            idle, total = v[3] + v[4], sum(v)
+            prev, self.cpu_prev = self.cpu_prev, (idle, total)
+            if not prev or total == prev[1]:
+                return None
+            return 100.0 * (1 - (idle - prev[0]) / (total - prev[1]))
+        except Exception:
+            return None
+
+    @staticmethod
+    def ram():
+        try:
+            info = {}
+            with open('/proc/meminfo') as f:
+                for line in f:
+                    k, v = line.split(':', 1)
+                    info[k] = int(v.split()[0])
+            return 100.0 * (1 - info['MemAvailable'] / info['MemTotal'])
+        except Exception:
+            return None
+
+    @staticmethod
+    def gpu_temp():
+        for path in sorted(glob.glob('/sys/class/drm/card*/device/hwmon/hwmon*/temp1_input')):
+            try:
+                with open(path) as f:
+                    return int(f.read()) / 1000.0
+            except Exception:
+                continue
+        return None
+
+    def take_focus(self):
+        try:
+            gdkwin = self.win.get_window()
+            if isinstance(gdkwin, GdkX11.X11Window):
+                subprocess.Popen(['wmctrl', '-i', '-a', hex(gdkwin.get_xid())],
+                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except Exception:
+            pass
+        return GLib.SOURCE_REMOVE
+
+    def on_message(self, ucm, result):
+        try:
+            msg = result.get_js_value().to_string()
+        except Exception:
+            return
+        if msg == 'exit':
+            self.close(lock=self.idle_mode and not getattr(self, 'no_lock', False))
+        elif msg.startswith('face:') and msg[5:] in FACES:
+            conf = load_conf()
+            conf['face'] = msg[5:]
+            save_conf(conf)
+
+    def close(self, lock):
+        if self.leaving:
+            return
+        self.leaving = True
+        if lock:
+            # the page has already glided into the lock-screen look; now lock for real. on_locked()
+            # finishes when the lock screen is up; the timeout is only a fallback.
+            subprocess.Popen(['cinnamon-screensaver-command', '--lock'],
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            self.nudges = self.after_lock = 0
+            GLib.timeout_add(40, self.nudge)
+            GLib.timeout_add(3000, self.quit)
+        else:
+            self.quit()
+
+    def do_shutdown(self):
+        for bus, sid in self.subs:
+            try:
+                bus.signal_unsubscribe(sid)
+            except Exception:
+                pass
+        Gtk.Application.do_shutdown(self)
+
+
+if __name__ == '__main__':
+    if not os.path.exists(HTML):
+        sys.exit('glass-standby: missing ' + HTML)
+    sys.exit(StandBy().run(sys.argv))

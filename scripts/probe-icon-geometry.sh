@@ -1,0 +1,7 @@
+#!/bin/bash
+# Read-only: icon geometry of every normal window, plus the dock state (to debug the genie direction).
+ev() { gdbus call --session --dest org.Cinnamon --object-path /org/Cinnamon --method org.Cinnamon.Eval "$1"; }
+ev "global.get_window_actors().map(a => a.meta_window).filter(w => w.get_window_type() == 0).map(w => { let [ok, r] = w.get_icon_geometry(); return w.get_wm_class() + ' ok=' + ok + ' ' + (ok ? [r.x, r.y, r.width, r.height].join(',') : '') + (w.minimized ? ' (min)' : ''); }).join(' ; ')" | sed 's/ ; /\n/g'
+ev "Main.panelManager.panels.filter(p => p).map(p => 'panel' + p.panelId + ' pos=' + p.panelPosition + ' y=' + p.actor.y + ' h=' + p.actor.height + ' vis=' + p.actor.visible + ' op=' + p.actor.opacity).join(' ; ')"
+# Button rect as the Stage 30c patch computes it (untransformed walk up to the panel)
+ev "let out = []; let AM = imports.ui.appletManager; for (let a of (AM.getRunningInstancesForUuid('grouped-window-list@cinnamon.org') || [])) { if (!a.panel) continue; for (let ws of (a.workspaces || [])) for (let g of (ws.appGroups || [])) { if (!g.groupState || !g.groupState.metaWindows || !g.groupState.metaWindows.length) continue; let x = 0; for (let p = g.actor; p && p !== a.panel.actor; p = p.get_parent()) x += p.x; x += a.panel.actor.x; out.push(g.groupState.metaWindows[0].get_wm_class() + ' x=' + Math.round(x) + ' w=' + g.actor.width); } } out.join(' ; ')"

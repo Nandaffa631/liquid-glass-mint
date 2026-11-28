@@ -1,0 +1,60 @@
+#!/bin/bash
+# glass-preset: switch Blur Cinnamon's Liquid Glass look (top bar, dock, widgets, notifications, OSD).
+#   glass-preset classic   the look tuned in this project (soft wide bezel, no colour split)
+#   glass-preset ziuus     after ziuus/liquid-glass's shader recipe: narrow curved bevel (~14 px) that
+#                          bends the background strongly, chromatic dispersion at the edge (0.12),
+#                          a brighter specular glint and a light contact shadow
+#   glass-preset status
+# Changes only Blur's settings file and asks Cinnamon to reload them (no restart). User level.
+set -euo pipefail
+[ "$(id -u)" != 0 ] || { echo "do not run as root"; exit 1; }
+UUID="BlurCinnamon@klangman"
+JSON="$HOME/.config/cinnamon/spices/$UUID/$UUID.json"
+STATE="${XDG_STATE_HOME:-$HOME/.local/state}/glass-preset"
+
+python3 -I - "$JSON" "${1:-status}" "$STATE" <<'EOF' | while read -r key; do
+import json, os, sys
+path, mode, state = sys.argv[1], sys.argv[2], sys.argv[3]
+KEYS = ["liquid-glass-strength", "liquid-glass-edge-size", "liquid-glass-rim-width", "liquid-glass-falloff",
+        "liquid-glass-gloss", "liquid-glass-shadow", "liquid-glass-rgb-fringing", "liquid-glass-backdrop-zoom"]
+PRESETS = {
+    "classic": {"liquid-glass-strength": 0.55, "liquid-glass-edge-size": 26, "liquid-glass-rim-width": 2.4,
+                "liquid-glass-falloff": 3.6, "liquid-glass-gloss": 0.25, "liquid-glass-shadow": 0.5,
+                "liquid-glass-rgb-fringing": 0, "liquid-glass-backdrop-zoom": 1},
+    # tuned on screen (stage 28): ziuus's first values (bevel 16, strength 0.78, dispersion 0.12) were almost
+    # invisible here; this sits just below "strong" so the edge refraction and colour split are visible
+    "ziuus":   {"liquid-glass-strength": 0.92, "liquid-glass-edge-size": 26, "liquid-glass-rim-width": 4.2,
+                "liquid-glass-falloff": 2.2, "liquid-glass-gloss": 0.5, "liquid-glass-shadow": 0.3,
+                "liquid-glass-rgb-fringing": 0.18, "liquid-glass-backdrop-zoom": 1},
+    # test only: everything turned up, to see what the shader can do
+    "strong":  {"liquid-glass-strength": 1.0, "liquid-glass-edge-size": 30, "liquid-glass-rim-width": 4.5,
+                "liquid-glass-falloff": 2.0, "liquid-glass-gloss": 0.5, "liquid-glass-shadow": 0.3,
+                "liquid-glass-rgb-fringing": 0.25, "liquid-glass-backdrop-zoom": 1},
+}
+d = json.load(open(path))
+cur = {k: d[k]["value"] for k in KEYS if k in d}
+os.makedirs(state, exist_ok=True)
+saved = os.path.join(state, "original.json")
+if not os.path.exists(saved):
+    json.dump(cur, open(saved, "w"), indent=2)          # the values before the first switch
+if mode == "status":
+    name = next((n for n, p in PRESETS.items() if all(abs(cur.get(k, -1) - v) < 1e-6 for k, v in p.items())), "custom")
+    print("preset: " + name, file=sys.stderr)
+    for k in KEYS: print(f"  {k} = {cur.get(k)}", file=sys.stderr)
+    sys.exit(0)
+if mode == "original":
+    target = json.load(open(saved))
+elif mode in PRESETS:
+    target = PRESETS[mode]
+else:
+    print("usage: glass-preset classic|ziuus|strong|original|status", file=sys.stderr); sys.exit(2)
+for k, v in target.items():
+    if k in d and d[k]["value"] != v:
+        d[k]["value"] = v
+        print(k)
+json.dump(d, open(path, "w"), indent=4)
+print("preset: " + mode, file=sys.stderr)
+EOF
+    dbus-send --session --dest=org.Cinnamon --type=method_call /org/Cinnamon \
+        org.Cinnamon.updateSetting string:"$UUID" string:"$UUID" string:"$key" string:"" 2>/dev/null || true
+done

@@ -1,0 +1,444 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>StandBy</title>
+<!-- StandBy clock faces (liquid-glass-project). Shown full screen by ~/.local/bin/glass-standby.
+     Left/right arrows or the scroll wheel change the face; any other key, a click or moving the
+     mouse leaves. Settings arrive in the URL hash: face, wallpaper, h24, hint, lock, name, hold.
+     Live data for the Widgets face (now playing, CPU/RAM/GPU) arrives through window.lgData(). -->
+<style>
+  html, body {
+    margin: 0; height: 100%; overflow: hidden; background: #000; color: #fff;
+    font-family: 'Inter Display', 'Inter', 'Cantarell', sans-serif;
+    cursor: none; user-select: none; -webkit-font-smoothing: antialiased;
+  }
+  .face { position: absolute; inset: 0; opacity: 0; transform: scale(0.965);
+          transition: opacity 0.7s ease, transform 0.7s cubic-bezier(0.2, 0.8, 0.2, 1); }
+  .face.on { opacity: 1; transform: none; }
+  .date { font-weight: 500; letter-spacing: 0.02em; }
+  #dim { position: fixed; inset: 0; background: #000; opacity: 0; transition: opacity 3s; pointer-events: none; }
+  body.night #dim { opacity: 0.55; }
+  #dots { position: fixed; bottom: 30px; left: 50%; transform: translateX(-50%); display: flex; gap: 9px;
+          opacity: 0; transition: opacity 0.5s; }
+  #dots.show { opacity: 1; }
+  #dots i { width: 7px; height: 7px; border-radius: 4px; background: rgba(255,255,255,0.35); transition: background 0.3s; }
+  #dots i.on { background: #fff; }
+  #hint { position: fixed; top: 28px; left: 50%; transform: translateX(-50%); padding: 9px 18px; border-radius: 99px;
+          font: 500 14px 'Inter', sans-serif; color: rgba(255,255,255,0.85); background: rgba(255,255,255,0.10);
+          border: 1px solid rgba(255,255,255,0.18); opacity: 0; transition: opacity 0.6s; }
+  #hint.show { opacity: 1; }
+
+  /* ---------- shared glass ---------- */
+  .wallbg { position: absolute; inset: -30px; background: radial-gradient(circle at 25% 30%, #3a7bd5, transparent 55%),
+            radial-gradient(circle at 75% 70%, #c2185b, transparent 55%), #101018;
+            background-size: cover; background-position: center; filter: saturate(1.25) brightness(0.8); }
+  .orb { position: absolute; width: 38vh; height: 38vh; border-radius: 50%; filter: blur(2px);
+         background: radial-gradient(circle at 35% 35%, rgba(255,255,255,0.55), rgba(120,170,255,0.25) 45%, transparent 70%);
+         animation: drift 26s ease-in-out infinite alternate; left: 18%; top: 14%; }
+  .orb.b { left: 62%; top: 52%; width: 30vh; height: 30vh; animation-duration: 34s;
+           background: radial-gradient(circle at 40% 40%, rgba(255,210,240,0.5), rgba(255,90,160,0.22) 45%, transparent 70%); }
+  .gl { position: relative; overflow: hidden; border-radius: 4.5vh;
+        background: linear-gradient(140deg, rgba(255,255,255,0.22), rgba(255,255,255,0.05) 55%, rgba(255,255,255,0.11));
+        -webkit-backdrop-filter: blur(26px) saturate(185%); backdrop-filter: blur(26px) saturate(185%);
+        border: 1px solid rgba(255,255,255,0.36);
+        box-shadow: inset 0 1.5px 0 rgba(255,255,255,0.6), inset 0 -1px 0 rgba(255,255,255,0.14), 0 3vh 8vh rgba(0,0,0,0.35); }
+  .gl.sheen::before { content: ''; position: absolute; top: -50%; left: -60%; width: 45%; height: 200%;
+                      background: linear-gradient(90deg, transparent, rgba(255,255,255,0.15), transparent);
+                      transform: rotate(18deg); animation: sheen 11s ease-in-out infinite; }
+  @keyframes sheen { 0%, 55% { left: -60%; } 100% { left: 130%; } }
+  @keyframes drift { from { transform: translate(0, 0) scale(1); } to { transform: translate(9vw, 6vh) scale(1.12); } }
+  .label { font-size: 2.1vh; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; opacity: 0.6; }
+
+  /* ---------- dial (analog and glass dial) ---------- */
+  .dial { position: relative; width: 74vh; height: 74vh; border-radius: 50%; flex: none; }
+  .dial .tick { position: absolute; left: 50%; top: 2.6vh; width: 0.35vh; height: 2vh; margin-left: -0.175vh;
+                background: rgba(255,255,255,0.45); transform-origin: 50% 34.4vh; border-radius: 1vh; }
+  .dial .tick.big { width: 0.8vh; height: 4vh; margin-left: -0.4vh; background: #fff; }
+  .dial .num { position: absolute; width: 8vh; height: 8vh; margin: -4vh 0 0 -4vh; text-align: center;
+               line-height: 8vh; font-size: 6vh; font-weight: 600; color: #f2f2f7; }
+  .dial .hand { position: absolute; left: 50%; bottom: 50%; transform-origin: 50% 100%; border-radius: 2vh;
+                animation: spin linear infinite; }
+  .dial .h { width: 1.6vh; height: 18vh; margin-left: -0.8vh; background: #fff; animation-duration: 43200s; }
+  .dial .m { width: 1.2vh; height: 28vh; margin-left: -0.6vh; background: #fff; animation-duration: 3600s; }
+  .dial .s { width: 0.45vh; height: 32vh; margin-left: -0.225vh; background: #ff9f0a; animation-duration: 60s; }
+  .dial .s::after { content: ''; position: absolute; left: 50%; bottom: -6vh; width: 0.9vh; height: 6vh;
+                    margin-left: -0.45vh; background: #ff9f0a; border-radius: 1vh; }
+  .dial .pin { position: absolute; left: 50%; top: 50%; width: 2.4vh; height: 2.4vh; margin: -1.2vh 0 0 -1.2vh;
+               border-radius: 50%; background: #ff9f0a; box-shadow: 0 0 0 0.6vh #111; }
+  @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+  .side .day { font-size: 5vh; font-weight: 700; color: #ff453a; text-transform: uppercase; }
+  .side .dnum { font-size: 22vh; font-weight: 700; line-height: 1; }
+  .side .mon { font-size: 4.5vh; font-weight: 500; opacity: 0.75; }
+
+  /* leaving to the lock screen: the face melts into the wallpaper, the time glides to the exact place and
+     size of the lock-screen clock, and a copy of the lock screen's password field fades in at its exact
+     pixels, so when the real lock screen takes over nothing moves. Geometry measured on 1366x768. */
+  #morph { position: fixed; inset: 0; pointer-events: none; display: none; }
+  #morph .wall { position: absolute; inset: 0; background: #000 center / cover no-repeat; opacity: 0; transition: opacity 0.55s ease; }
+  #morph .t { position: absolute; left: 92px; top: 320px; font: 600 63.5px/1 'Inter Display', 'Inter', sans-serif;
+              white-space: nowrap; transform-origin: 0 50%; opacity: 0; will-change: transform;
+              text-shadow: 0 2px 12px rgba(0,0,0,0.45); }
+  #morph .lk { position: absolute; inset: 0; opacity: 0; transform: translateY(8px) scale(0.985);
+               transition: opacity 0.32s ease, transform 0.42s cubic-bezier(0.2, 0.8, 0.2, 1); }
+  #morph .lk.on { opacity: 1; transform: none; }
+  #morph .name { position: absolute; left: 0; right: 0; top: calc(50% - 79px); text-align: center;
+                 font: 400 14px 'Inter', sans-serif; text-shadow: 0 1px 6px rgba(0,0,0,0.5); padding-right: 2px; }
+  #morph .pill { position: absolute; left: calc(50% - 197px); top: calc(50% - 38px); width: 302px; height: 44px;
+                 box-sizing: border-box; border-radius: 99px; background: rgba(255,255,255,0.20);
+                 border: 1px solid rgba(10,132,255,0.85);
+                 box-shadow: 0 0 0 3px rgba(10,132,255,0.30), 0 6px 20px rgba(0,0,0,0.25); }
+  #morph .caret { position: absolute; left: 15px; top: 13px; width: 1px; height: 17px; background: #fff;
+                  animation: blink 1s steps(1) infinite; }
+  #morph .eye { position: absolute; right: 14px; top: 13px; width: 17px; height: 17px; }
+  #morph .btn { position: absolute; top: calc(50% - 39px); width: 38px; height: 46px; box-sizing: border-box;
+                border-radius: 19px; background: rgba(255,255,255,0.14); border: 1px solid rgba(255,255,255,0.24);
+                display: flex; align-items: center; justify-content: center; }
+  #morph .btn svg { width: 23px; height: 23px; }
+  #morph .b1 { left: calc(50% + 125px); }
+  #morph .b2 { left: calc(50% + 171px); }
+  #morph .kb { left: calc(50% - 19px); top: auto; bottom: 30px; width: 38px; height: 38px; border-radius: 50%; font: 400 23px 'Inter', sans-serif; }
+  @keyframes blink { 0%, 50% { opacity: 1; } 51%, 100% { opacity: 0; } }
+  body.leaving .face { opacity: 0 !important; transform: scale(1.05); transition: opacity 0.4s ease, transform 0.6s ease; }
+  body.leaving #dim, body.leaving #dots, body.leaving #hint { opacity: 0 !important; transition: opacity 0.3s; }
+  /* plain close (opened by hand): a quick fade to black before the window goes */
+  body.closing .face { opacity: 0 !important; transform: scale(0.97); transition: opacity 0.22s ease, transform 0.22s ease; }
+
+  /* 1. Liquid glass: the time on a slab of glass over the wallpaper */
+  #glass .card { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+                 padding: 3.5vh 7vh 4.5vh; border-radius: 9vh; text-align: center; }
+  #glass .time { font-size: 24vh; font-weight: 600; line-height: 1; letter-spacing: -0.03em; text-shadow: 0 2px 18px rgba(0,0,0,0.25); }
+  #glass .ampm { font-size: 5vh; font-weight: 500; opacity: 0.8; margin-left: 1.2vh; letter-spacing: 0; }
+  #glass .date { font-size: 3.6vh; opacity: 0.9; margin-bottom: 1.2vh; }
+
+  /* 2. Widgets: four glass cards - clock, calendar, now playing, system */
+  #widgets .grid { position: absolute; inset: 7vh 8vh; display: grid; gap: 3vh;
+                   grid-template-columns: 1.3fr 1fr; grid-template-rows: 1fr 1fr; }
+  #widgets .gl { padding: 3.2vh 3.8vh; box-sizing: border-box; }
+  #widgets .clock { display: flex; flex-direction: column; justify-content: center; }
+  #widgets .clock .time { font-size: 15vh; font-weight: 600; line-height: 1; letter-spacing: -0.03em; }
+  #widgets .clock .ampm { font-size: 3.6vh; font-weight: 500; opacity: 0.8; margin-left: 1vh; letter-spacing: 0; }
+  #widgets .clock .date { font-size: 3vh; opacity: 0.85; margin-bottom: 0.8vh; }
+  #widgets .cal .head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 1.2vh; }
+  #widgets .cal .mname { font-size: 3vh; font-weight: 700; color: #ff453a; text-transform: uppercase; letter-spacing: 0.04em; }
+  #widgets .cal .yr { font-size: 2.4vh; opacity: 0.6; }
+  #widgets .cal .days { display: grid; grid-template-columns: repeat(7, 1fr); row-gap: 0.4vh; text-align: center;
+                        font-size: 2.3vh; font-weight: 600; }
+  #widgets .cal .days .wd { font-size: 1.8vh; opacity: 0.5; padding-bottom: 0.5vh; }
+  #widgets .cal .days span { height: 3.6vh; line-height: 3.6vh; }
+  #widgets .cal .days .dim { opacity: 0.28; }
+  #widgets .cal .days .today { background: #ff453a; border-radius: 50%; width: 3.6vh; margin: 0 auto; }
+  #widgets .music { display: flex; gap: 3vh; align-items: center; }
+  #widgets .art { width: 17vh; height: 17vh; flex: none; border-radius: 2.4vh; background: linear-gradient(135deg, #5e5ce6, #ff375f);
+                  background-size: cover; background-position: center; box-shadow: 0 1.5vh 4vh rgba(0,0,0,0.35);
+                  display: flex; align-items: center; justify-content: center; font-size: 7vh; }
+  #widgets .art.has { font-size: 0; }
+  #widgets .meta { min-width: 0; }
+  #widgets .title { font-size: 3.2vh; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #widgets .artist { font-size: 2.5vh; opacity: 0.7; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 0.4vh; }
+  #widgets .state { display: flex; align-items: flex-end; gap: 0.5vh; height: 2.6vh; margin-top: 1.6vh; }
+  #widgets .state i { width: 0.6vh; height: 100%; border-radius: 1vh; background: #30d158; transform-origin: bottom;
+                      animation: eq 0.9s ease-in-out infinite alternate; }
+  #widgets .state i:nth-child(2) { animation-delay: -0.3s; } #widgets .state i:nth-child(3) { animation-delay: -0.6s; }
+  #widgets .state.paused i { animation: none; transform: scaleY(0.3); background: rgba(255,255,255,0.5); }
+  #widgets .state em { font-style: normal; font-size: 2vh; opacity: 0.6; margin-left: 1vh; line-height: 2.6vh; }
+  @keyframes eq { from { transform: scaleY(0.25); } to { transform: scaleY(1); } }
+  #widgets .sys { display: flex; flex-direction: column; justify-content: space-between; }
+  #widgets .gauges { display: flex; justify-content: space-around; }
+  #widgets .g { text-align: center; }
+  #widgets .ring { --v: 0; --c: #0a84ff; width: 14vh; height: 14vh; border-radius: 50%; position: relative;
+                   background: conic-gradient(var(--c) calc(var(--v) * 1%), rgba(255,255,255,0.14) 0);
+                   transition: --v 0.8s; }
+  #widgets .ring::after { content: ''; position: absolute; inset: 1.4vh; border-radius: 50%; background: rgba(20,20,28,0.55); }
+  #widgets .ring b { position: absolute; inset: 0; z-index: 1; display: flex; align-items: center; justify-content: center;
+                     font-size: 3vh; font-weight: 700; }
+  #widgets .g .label { margin-top: 1.2vh; }
+
+  /* 3. Glass dial: an analog clock cut from glass, over the wallpaper */
+  #glassdial .row { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 8vh; }
+  #glassdial .dial.gl { border-radius: 50%; }
+  #glassdial .dial .tick { background: rgba(255,255,255,0.55); }
+  #glassdial .dial .h, #glassdial .dial .m { box-shadow: 0 0.6vh 1.6vh rgba(0,0,0,0.35); }
+  #glassdial .dial .pin { box-shadow: 0 0 0 0.6vh rgba(255,255,255,0.9); }
+  #glassdial .side.gl { padding: 3.5vh 4.5vh; }
+
+  /* 4. Analog: sunburst-patterned dial */
+  #analog { background: radial-gradient(circle at 50% 40%, #1d1d22, #050507 70%); display: flex; align-items: center;
+            justify-content: center; gap: 9vh; }
+  #analog .dial { background: repeating-conic-gradient(from 0deg, #1b1b20 0deg 2.5deg, #24242b 2.5deg 5deg);
+                  box-shadow: inset 0 0 0 1.2vh #2c2c33, inset 0 0 6vh rgba(0,0,0,0.8), 0 3vh 9vh rgba(0,0,0,0.6); }
+  #analog .side { width: 34vh; }
+
+  /* 5. Bold: huge two-tone numbers, like the iPhone StandBy big clock */
+  #bold { background: #000; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+  #bold .row { display: flex; gap: 1vh; font-size: 54vh; font-weight: 800; line-height: 0.92; letter-spacing: -0.05em; }
+  #bold .row span { background: linear-gradient(180deg, #ffd60a, #ff9f0a); -webkit-background-clip: text; color: transparent;
+                    /* gradient text is only painted inside the box: give the glyphs room so no edge is cut off */
+                    padding: 0.06em 0.08em; margin: -0.06em -0.08em; }
+  #bold .row b + span { background: linear-gradient(180deg, #64d2ff, #0a84ff); -webkit-background-clip: text; }
+  #bold .row b { font-weight: 600; color: rgba(255,255,255,0.22); margin: 0 1.5vh; transform: translateY(-3vh); }
+  #bold .date { font-size: 4vh; opacity: 0.65; margin-top: 2vh; }
+
+  /* 6. Aurora: slow colour fields behind a light, thin time */
+  #aurora { background: #04040a; overflow: hidden; }
+  #aurora .blob { position: absolute; width: 70vh; height: 70vh; border-radius: 50%; filter: blur(9vh); opacity: 0.75;
+                  animation: float 38s ease-in-out infinite alternate; }
+  #aurora .b1 { background: #30d158; left: -10%; top: -20%; }
+  #aurora .b2 { background: #5e5ce6; right: -12%; top: 10%; animation-duration: 46s; }
+  #aurora .b3 { background: #ff375f; left: 30%; bottom: -35%; animation-duration: 52s; }
+  #aurora .center { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+  #aurora .time { font-size: 30vh; font-weight: 200; letter-spacing: -0.04em; line-height: 1; }
+  #aurora .date { font-size: 4vh; opacity: 0.85; margin-bottom: 1vh; }
+  @keyframes float { from { transform: translate(0, 0) scale(1); } to { transform: translate(14vw, 10vh) scale(1.25); } }
+</style>
+</head>
+<body>
+  <section class="face" id="glass">
+    <div class="wallbg"></div><div class="orb"></div><div class="orb b"></div>
+    <div class="card gl sheen"><div class="date" data-f="long"></div><div class="time"><span data-f="hm"></span><span class="ampm" data-f="ampm"></span></div></div>
+  </section>
+  <section class="face" id="widgets">
+    <div class="wallbg"></div><div class="orb"></div><div class="orb b"></div>
+    <div class="grid">
+      <div class="gl sheen clock"><div class="date" data-f="long"></div><div class="time"><span data-f="hm"></span><span class="ampm" data-f="ampm"></span></div></div>
+      <div class="gl cal"><div class="head"><span class="mname"></span><span class="yr"></span></div><div class="days"></div></div>
+      <div class="gl music"><div class="art">♪</div><div class="meta"><div class="label">Now playing</div>
+        <div class="title">Nothing playing</div><div class="artist">Start music in Nuclear, Firefox or any player</div>
+        <div class="state paused"><i></i><i></i><i></i><em></em></div></div></div>
+      <div class="gl sys"><div class="label">System</div><div class="gauges">
+        <div class="g"><div class="ring" id="r-cpu" style="--c:#0a84ff"><b>–</b></div><div class="label">CPU</div></div>
+        <div class="g"><div class="ring" id="r-ram" style="--c:#30d158"><b>–</b></div><div class="label">RAM</div></div>
+        <div class="g"><div class="ring" id="r-gpu" style="--c:#ff9f0a"><b>–</b></div><div class="label">GPU °C</div></div>
+      </div></div>
+    </div>
+  </section>
+  <section class="face" id="glassdial">
+    <div class="wallbg"></div><div class="orb"></div><div class="orb b"></div>
+    <div class="row">
+      <div class="dial gl sheen" data-nums="0"><div class="hand h"></div><div class="hand m"></div><div class="hand s"></div><div class="pin"></div></div>
+      <div class="side gl"><div class="day" data-f="weekday"></div><div class="dnum" data-f="day"></div><div class="mon" data-f="monthyear"></div></div>
+    </div>
+  </section>
+  <section class="face" id="analog">
+    <div class="dial" data-nums="1"><div class="hand h"></div><div class="hand m"></div><div class="hand s"></div><div class="pin"></div></div>
+    <div class="side"><div class="day" data-f="weekday"></div><div class="dnum" data-f="day"></div><div class="mon" data-f="monthyear"></div></div>
+  </section>
+  <section class="face" id="bold">
+    <div class="row"><span data-f="hh"></span><b>:</b><span data-f="mm"></span></div>
+    <div class="date" data-f="long"></div>
+  </section>
+  <section class="face" id="aurora">
+    <div class="blob b1"></div><div class="blob b2"></div><div class="blob b3"></div>
+    <div class="center"><div class="date" data-f="long"></div><div class="time" data-f="hm"></div></div>
+  </section>
+  <div id="dim"></div>
+  <div id="dots"></div>
+  <div id="morph"><div class="wall"></div><div class="t"></div>
+    <div class="lk"><div class="name"></div>
+      <div class="pill"><i class="caret"></i>
+        <svg class="eye" viewBox="0 0 16 16"><path fill="rgba(255,255,255,0.9)" d="M8 3C4.4 3 1.7 5.6 1 8c.7 2.4 3.4 5 7 5s6.3-2.6 7-5c-.7-2.4-3.4-5-7-5zm0 8.2A3.2 3.2 0 1 1 8 4.8a3.2 3.2 0 0 1 0 6.4zM8 6.3a1.7 1.7 0 1 0 0 3.4 1.7 1.7 0 0 0 0-3.4z"/></svg></div>
+      <div class="btn b1"><svg viewBox="0 0 20 20" fill="none" stroke="rgba(255,255,255,0.9)" stroke-width="1.5"><rect x="3" y="9" width="10" height="8" rx="2"/><path d="M11 9V6.5a3 3 0 0 1 6 0V8"/></svg></div>
+      <div class="btn b2"><svg viewBox="0 0 20 20" fill="none" stroke="rgba(255,255,255,0.9)" stroke-width="1.5"><circle cx="10" cy="10" r="7.5"/><path d="M6.5 8h7l-2-2M13.5 12h-7l2 2"/></svg></div>
+      <div class="btn kb">⌘</div>
+    </div>
+  </div>
+  <div id="hint">← → ganti jam · tombol lain untuk keluar</div>
+<script>
+const FACES = ['glass', 'widgets', 'glassdial', 'analog', 'bold', 'aurora'];
+const P = new URLSearchParams(location.hash.slice(1));
+const H24 = P.get('h24') === '1';
+const LOCK = P.get('lock') === '1';   // opened by the idle timer: leaving goes to the lock screen
+let idx = Math.max(0, FACES.indexOf(P.get('face') || 'glass'));
+const post = m => { try { window.webkit.messageHandlers.standby.postMessage(m); } catch (e) {} };
+
+if (P.get('wallpaper'))
+  document.querySelectorAll('.wallbg').forEach(bg => { bg.style.backgroundImage = `url("${P.get('wallpaper')}")`; });
+
+// dials: ticks (and numerals on the analog one)
+document.querySelectorAll('.dial').forEach(dial => {
+  for (let i = 0; i < 60; i++) {
+    const t = document.createElement('div');
+    t.className = 'tick' + (i % 5 ? '' : ' big');
+    t.style.transform = `rotate(${i * 6}deg)`;
+    dial.prepend(t);
+  }
+  if (dial.dataset.nums === '1') for (let n = 1; n <= 12; n++) {
+    const a = n * Math.PI / 6, r = 27;   // vh from centre
+    const el = document.createElement('div');
+    el.className = 'num'; el.textContent = n;
+    el.style.left = `calc(50% + ${Math.sin(a) * r}vh)`; el.style.top = `calc(50% - ${Math.cos(a) * r}vh)`;
+    dial.prepend(el);
+  }
+});
+function syncHands() {   // start each CSS sweep at the right point (negative delay), so no per-frame work
+  const d = new Date(), s = d.getSeconds() + d.getMilliseconds() / 1000;
+  const m = d.getMinutes() * 60 + s, h = (d.getHours() % 12) * 3600 + m;
+  for (const [sel, v] of [['.s', s], ['.m', m], ['.h', h]]) {
+    document.querySelectorAll('.dial ' + sel).forEach(el => {
+      el.style.animationName = 'none'; void el.offsetWidth;
+      el.style.animationDelay = `-${v}s`; el.style.animationName = '';
+    });
+  }
+}
+
+const pad = n => String(n).padStart(2, '0');
+function fmt(d) {
+  const h = d.getHours(), h12 = h % 12 || 12, mm = pad(d.getMinutes());
+  return {
+    hm: (H24 ? pad(h) : h12) + ':' + mm,
+    ampm: H24 ? '' : (h < 12 ? 'AM' : 'PM'),
+    hh: H24 ? pad(h) : String(h12), mm,
+    long: d.toLocaleDateString(undefined, {weekday: 'long', day: 'numeric', month: 'long'}),
+    weekday: d.toLocaleDateString(undefined, {weekday: 'short'}),
+    day: d.getDate(),
+    monthyear: d.toLocaleDateString(undefined, {month: 'long', year: 'numeric'}),
+  };
+}
+
+// calendar card
+let calDay = -1;
+function drawCalendar(d) {
+  if (d.getDate() === calDay) return;
+  calDay = d.getDate();
+  const cal = document.querySelector('#widgets .cal');
+  cal.querySelector('.mname').textContent = d.toLocaleDateString(undefined, {month: 'long'});
+  cal.querySelector('.yr').textContent = d.getFullYear();
+  const days = cal.querySelector('.days'); days.textContent = '';
+  const ref = new Date(2023, 0, 1);   // a Sunday
+  for (let i = 0; i < 7; i++) {
+    const s = document.createElement('span'); s.className = 'wd';
+    s.textContent = new Date(2023, 0, 1 + i).toLocaleDateString(undefined, {weekday: 'narrow'});
+    days.appendChild(s);
+  }
+  const first = new Date(d.getFullYear(), d.getMonth(), 1);
+  const start = new Date(first); start.setDate(1 - first.getDay());
+  const weeks = Math.ceil((first.getDay() + new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate()) / 7);
+  for (let i = 0; i < weeks * 7; i++) {
+    const c = new Date(start); c.setDate(start.getDate() + i);
+    const s = document.createElement('span'); s.textContent = c.getDate();
+    if (c.getMonth() !== d.getMonth()) s.className = 'dim';
+    else if (c.getDate() === d.getDate()) s.className = 'today';
+    days.appendChild(s);
+  }
+}
+
+function tick() {
+  const d = new Date(), f = fmt(d);
+  document.querySelectorAll('[data-f]').forEach(el => { const v = String(f[el.dataset.f]); if (el.textContent !== v) el.textContent = v; });
+  const h = d.getHours();
+  document.body.classList.toggle('night', h >= 23 || h < 6);   // dim at night
+  if (d.getSeconds() === 0 && d.getMinutes() % 10 === 0) syncHands();
+  drawCalendar(d);
+  setTimeout(tick, 1000 - d.getMilliseconds() + 5);
+}
+
+// live data from glass-standby (every 2 s): {music: {title, artist, art, status, player} | null, cpu, ram, gpu_temp}
+const setRing = (id, v, text) => {
+  const r = document.getElementById(id); if (!r) return;
+  r.style.setProperty('--v', Math.max(0, Math.min(100, v || 0)));
+  r.querySelector('b').textContent = text;
+};
+window.lgData = data => {
+  const w = document.getElementById('widgets');
+  const m = data.music;
+  const art = w.querySelector('.art'), st = w.querySelector('.state');
+  if (m && m.title) {
+    w.querySelector('.title').textContent = m.title;
+    w.querySelector('.artist').textContent = m.artist || m.player || '';
+    if (m.art) { art.style.backgroundImage = `url("${m.art}")`; art.classList.add('has'); }
+    else { art.style.backgroundImage = ''; art.classList.remove('has'); }
+    st.classList.toggle('paused', m.status !== 'Playing');
+    st.querySelector('em').textContent = m.status === 'Playing' ? (m.player || '') : 'Paused';
+  } else {
+    w.querySelector('.title').textContent = 'Nothing playing';
+    w.querySelector('.artist').textContent = 'Start music in Nuclear, Firefox or any player';
+    art.style.backgroundImage = ''; art.classList.remove('has');
+    st.classList.add('paused'); st.querySelector('em').textContent = '';
+  }
+  if (data.cpu != null) setRing('r-cpu', data.cpu, Math.round(data.cpu) + '%');
+  if (data.ram != null) setRing('r-ram', data.ram, Math.round(data.ram) + '%');
+  if (data.gpu_temp != null) setRing('r-gpu', data.gpu_temp, Math.round(data.gpu_temp) + '°');
+};
+
+const dots = document.getElementById('dots');
+FACES.forEach(() => dots.appendChild(document.createElement('i')));
+let dotsTimer = 0;
+function show(i, announce) {
+  idx = (i + FACES.length) % FACES.length;
+  document.querySelectorAll('.face').forEach(f => f.classList.toggle('on', f.id === FACES[idx]));
+  [...dots.children].forEach((d, k) => d.classList.toggle('on', k === idx));
+  syncHands();
+  if (announce) {
+    post('face:' + FACES[idx]);
+    dots.classList.add('show'); clearTimeout(dotsTimer);
+    dotsTimer = setTimeout(() => dots.classList.remove('show'), 1600);
+  }
+}
+
+// input: arrows / wheel change the face; anything else leaves
+const t0 = performance.now();
+const ready = () => performance.now() - t0 > 900;     // ignore the click/keypress that opened StandBy
+let leaving = false;
+function morphToLock() {
+  const m = document.getElementById('morph'), w = m.querySelector('.wall'), t = m.querySelector('.t');
+  const f = fmt(new Date());
+  t.textContent = H24 ? f.hm : f.hm + ' ' + f.ampm;
+  m.querySelector('.name').textContent = P.get('name') || '';
+  if (P.get('wallpaper')) w.style.backgroundImage = `url("${P.get('wallpaper')}")`;
+  m.style.display = 'block';
+  // start exactly on top of the face's own digits (then hide those at once, so there is never a double
+  // clock); faces without digits (dials) start centred. End: the lock-screen clock (no transform).
+  const r = t.getBoundingClientRect();
+  const face = document.getElementById(FACES[idx]);
+  const src = face.querySelector('[data-f="hm"], [data-f="hh"]');
+  let k, dx, dy;
+  if (src) {
+    const sr = src.getBoundingClientRect();
+    k = parseFloat(getComputedStyle(src).fontSize) / 63.5;
+    dx = sr.left - r.left; dy = (sr.top + sr.height / 2) - (r.top + r.height / 2);
+    face.querySelectorAll('[data-f="hm"], [data-f="hh"], [data-f="mm"], [data-f="ampm"], .row b')
+        .forEach(el => { el.style.transition = 'none'; el.style.opacity = 0; });
+    t.style.opacity = 1;
+  } else {
+    k = innerHeight * 0.24 / 63.5;
+    dx = innerWidth / 2 - r.left - r.width * k / 2; dy = innerHeight / 2 - (r.top + r.height / 2);
+  }
+  t.style.transform = `translate(${dx}px, ${dy}px) scale(${k})`;
+  void t.offsetWidth;
+  document.body.classList.add('leaving');
+  t.style.transition = 'transform 0.8s cubic-bezier(0.32, 0, 0.15, 1), opacity 0.3s ease';
+  t.style.opacity = 1; t.style.transform = 'none'; w.style.opacity = 1;
+  setTimeout(() => m.querySelector('.lk').classList.add('on'), 480);       // password field fades in
+  if (P.get('hold') !== '1') setTimeout(() => post('exit'), 960);       // hold=1: tests keep the last frame
+}
+const leave = () => {
+  if (!ready() || leaving) return;
+  leaving = true;
+  if (LOCK) morphToLock();
+  else { document.body.classList.add('closing'); setTimeout(() => post('exit'), 230); }
+};
+addEventListener('keydown', e => {
+  if (['ArrowLeft', 'ArrowUp'].includes(e.key)) { e.preventDefault(); show(idx - 1, true); }
+  else if (['ArrowRight', 'ArrowDown'].includes(e.key)) { e.preventDefault(); show(idx + 1, true); }
+  else if (!['Shift', 'Control', 'Alt', 'Meta', 'Super'].includes(e.key)) leave();
+});
+let wheelAt = 0;
+addEventListener('wheel', e => {
+  const now = performance.now(); if (now - wheelAt < 450) return; wheelAt = now;
+  show(idx + (e.deltaY > 0 || e.deltaX > 0 ? 1 : -1), true);
+}, {passive: true});
+addEventListener('mousedown', leave);
+let last = null, moved = 0;
+addEventListener('mousemove', e => {
+  if (last && ready()) { moved += Math.abs(e.screenX - last[0]) + Math.abs(e.screenY - last[1]); if (moved > 60) leave(); }
+  last = [e.screenX, e.screenY];
+});
+
+show(idx, false); tick();
+if (P.get('hint') === '1') {
+  const h = document.getElementById('hint');
+  setTimeout(() => h.classList.add('show'), 400); setTimeout(() => h.classList.remove('show'), 3800);
+}
+</script>
+</body>
+</html>

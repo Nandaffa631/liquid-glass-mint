@@ -1,0 +1,21 @@
+#!/bin/sh
+# liquid-glass-project: the RX 580 (amdgpu, Polaris) keeps its fan near full speed after waking from
+# sleep, because automatic fan control is not re-armed on resume (fan ~2900 of 3300 RPM at 50 C).
+# After every resume: switch the GPU fan to manual for a moment, then back to automatic.
+# Installed as /usr/lib/systemd/system-sleep/liquid-glass-gpu-fan. Delete that file to undo.
+case "$1/$2" in
+    post/*)
+        # runs inline: systemd ends background children when the sleep service finishes
+        sleep 1   # let amdgpu finish its own resume work first
+        for h in /sys/class/drm/card*/device/hwmon/hwmon*; do
+            [ -e "$h/pwm1_enable" ] || continue
+            [ "$(cat "$h/name" 2>/dev/null)" = amdgpu ] || continue
+            echo 1 > "$h/pwm1_enable"    # manual
+            echo 90 > "$h/pwm1"           # a quiet, safe speed for a moment
+            sleep 0.5
+            echo 2 > "$h/pwm1_enable"    # automatic again (the card's own curve)
+            logger -t liquid-glass-gpu-fan "re-armed automatic fan control on $h"
+        done
+        ;;
+esac
+exit 0

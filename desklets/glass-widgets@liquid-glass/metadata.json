@@ -1,0 +1,10 @@
+{
+    "uuid": "glass-widgets@liquid-glass",
+    "name": "Glass Widgets",
+    "description": "Light desktop widgets in the Liquid Glass style: clock, calendar, system (CPU, RAM, temperatures) and now playing with controls. Runs inside Cinnamon: no extra process. Written for this machine by liquid-glass-project.",
+    "version": "1.1",
+    "max-instances": "8",
+    "prevent-decorations": true,
+    "cinnamon-version": ["6.4", "6.6"],
+    "author": "liquid-glass-project"
+}

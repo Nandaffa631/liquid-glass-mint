@@ -1,0 +1,126 @@
+/* ===== Liquid Glass lock screen (liquid-glass-project, stage 14) =====
+   Installed as ~/.config/gtk-3.0/gtk.css. Every rule starts with .csstage, a style class that only
+   cinnamon-screensaver's stage uses, so no other GTK app is affected. User CSS outranks the
+   screensaver's own stylesheet. Same glass language as the desktop: translucent dark glass,
+   thin white light rim, pill shapes, Apple-blue accent (#0A84FF). */
+
+.csstage .clock {
+    color: #ffffff;
+    text-shadow: 0 2px 12px alpha(black, 0.45);
+}
+
+.csstage .unlockbox {
+    color: #ffffff;
+    font-size: 15px;
+    text-shadow: 0 1px 6px alpha(black, 0.5);
+}
+
+/* round avatar with a soft glass ring (only the avatar in the unlock box: the media cover uses the same
+   widget class and must not become a round pill) */
+.csstage .unlockbox .framedimage {
+    border-radius: 9999px;
+    border: 2px solid alpha(white, 0.35);
+    background-color: alpha(white, 0.10);
+    box-shadow: 0 6px 24px alpha(black, 0.35);
+}
+
+/* password field: glass pill */
+.csstage .passwordentry {
+    font-size: 15px;
+    color: #ffffff;
+    caret-color: #ffffff;
+    background-image: none;
+    background-color: rgba(255, 255, 255, 0.16);
+    border: 1px solid alpha(white, 0.28);
+    border-radius: 9999px;
+    box-shadow: 0 6px 20px alpha(black, 0.25);
+    padding: 6px 16px;
+    min-height: 32px;
+}
+.csstage .passwordentry:hover {
+    background-color: rgba(255, 255, 255, 0.20);
+    border-color: alpha(white, 0.34);
+}
+.csstage .passwordentry:focus,
+.csstage .passwordentry:hover:focus,
+.csstage .passwordentry:active,
+.csstage .passwordentry:active:focus {
+    background-color: rgba(255, 255, 255, 0.20);
+    border-color: alpha(#0A84FF, 0.85);
+    box-shadow: 0 0 0 3px alpha(#0A84FF, 0.30), 0 6px 20px alpha(black, 0.25);
+}
+.csstage .passwordentry progress {
+    border-color: alpha(#0A84FF, 0.8);
+}
+.csstage .passwordentry:backdrop {
+    color: alpha(white, 0.7);
+}
+
+/* round glass buttons (switch user, OSK, power) */
+.csstage .transparentbutton,
+.csstage .osk-button {
+    background-image: none;
+    background-color: rgba(255, 255, 255, 0.14);
+    border: 1px solid alpha(white, 0.24);
+    border-radius: 9999px;
+    -gtk-outline-radius: 9999px;
+    color: alpha(white, 0.9);
+    box-shadow: none;
+    padding: 6px;
+}
+.csstage .transparentbutton image,
+.csstage .osk-button image {
+    color: alpha(white, 0.9);
+}
+.csstage .transparentbutton:hover,
+.csstage .osk-button:hover {
+    background-color: rgba(255, 255, 255, 0.22);
+    border-color: alpha(white, 0.32);
+}
+.csstage .transparentbutton:focus,
+.csstage .osk-button:focus {
+    border-color: alpha(#0A84FF, 0.85);
+}
+
+/* messages: softer colours than the default pure red/orange */
+.csstage .auth-message {
+    color: #ff6b6b;
+    font-size: 14px;
+}
+.csstage .caps-message {
+    color: #ffd166;
+    font-size: 14px;
+}
+
+/* info (notifications/power) and media panels: glass cards with a light rim */
+.csstage .toppanel {
+    color: #ffffff;
+    background-image: none;
+    background-color: rgba(22, 22, 26, 0.35);
+    border: 1px solid alpha(white, 0.18);
+}
+.csstage .audiopanel {
+    border-radius: 0 0 18px 0;
+}
+.csstage .infopanel {
+    border-radius: 0 0 0 18px;
+}
+.csstage .volumeslider {
+    background-color: rgba(255, 255, 255, 0.14);
+    color: #0A84FF;
+    border-radius: 9999px;
+}
+.csstage .trackname,
+.csstage .albumartist {
+    font-family: "Inter Display", Inter, sans-serif;
+}
+
+/* media cover / video thumbnail on the right while something plays (stage 28): a glass card holding the
+   picture. GTK does not clip images to a radius, so the picture sits inside the frame's padding. */
+.csstage .albumart .framedimage {
+    border-radius: 22px;
+    padding: 10px;
+    background-color: rgba(255, 255, 255, 0.10);
+    border: 1px solid alpha(white, 0.28);
+    box-shadow: 0 14px 40px alpha(black, 0.45);
+}

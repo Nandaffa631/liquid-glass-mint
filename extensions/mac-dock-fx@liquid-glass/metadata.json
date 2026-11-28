@@ -1,0 +1,8 @@
+{
+    "uuid": "mac-dock-fx@liquid-glass",
+    "name": "Mac Dock FX",
+    "description": "macOS-style dock magnification (icons grow upward and neighbours spread) and a launch bounce for the grouped window list on the bottom dock. Written for this machine by liquid-glass-project.",
+    "version": "1.12",
+    "cinnamon-version": ["6.4", "6.6"],
+    "author": "liquid-glass-project"
+}

@@ -1,0 +1,167 @@
+#!/usr/bin/python3
+"""glass-widgets-editor: arrange the Glass Widgets desklets (liquid-glass-project).
+
+A window with a scaled copy of the screen (wallpaper, top-bar and dock areas). Drag widgets, add or
+remove them, auto-arrange, then Save: the layout is written to Cinnamon's enabled-desklets list and the
+widgets move live. Widget sizes are read from Cinnamon itself (org.Cinnamon.Eval), so the preview
+matches the desktop. Other desklets (not Glass Widgets) are left untouched.
+"""
+import json
+import os
+import sys
+
+import gi
+gi.require_version('Gtk', '3.0')
+gi.require_version('Gdk', '3.0')
+gi.require_version('WebKit2', '4.1')
+from gi.repository import Gdk, Gio, GLib, Gtk, WebKit2  # noqa: E402
+
+UUID = 'glass-widgets@liquid-glass'
+HTML = os.path.join(GLib.get_user_data_dir(), 'glass-widgets', 'editor.html')
+SPICES = os.path.join(GLib.get_user_config_dir(), 'cinnamon', 'spices', UUID)
+SCHEMA = os.path.join(GLib.get_user_data_dir(), 'cinnamon', 'desklets', UUID, 'settings-schema.json')
+KINDS = ('clock', 'calendar', 'system', 'music')
+
+
+def cinnamon_eval(js):
+    """Run JS inside Cinnamon and return the parsed JSON result (or None)."""
+    try:
+        bus = Gio.bus_get_sync(Gio.BusType.SESSION)
+        ok, out = bus.call_sync('org.Cinnamon', '/org/Cinnamon', 'org.Cinnamon', 'Eval',
+                                GLib.Variant('(s)', (js,)), None, Gio.DBusCallFlags.NONE, 3000, None).unpack()
+        return json.loads(json.loads(out)) if ok else None
+    except Exception:
+        return None
+
+
+def instance_kind(inst):
+    try:
+        with open(os.path.join(SPICES, f'{inst}.json')) as f:
+            return json.load(f)['kind']['value']
+    except Exception:
+        return 'clock'
+
+
+class Editor(Gtk.Application):
+    def __init__(self):
+        super().__init__(application_id='org.liquidglass.WidgetsEditor')
+        self.win = None
+        self.view = None
+        self.settings = Gio.Settings.new('org.cinnamon')
+
+    def do_activate(self):
+        if self.win:
+            self.win.present()
+            return
+        ucm = WebKit2.UserContentManager()
+        ucm.register_script_message_handler('app')
+        ucm.connect('script-message-received::app', self.on_message)
+        view = WebKit2.WebView.new_with_user_content_manager(ucm)
+        s = view.get_settings()
+        s.set_allow_file_access_from_file_urls(True)
+        s.set_allow_universal_access_from_file_urls(True)
+        s.set_hardware_acceleration_policy(WebKit2.HardwareAccelerationPolicy.ALWAYS)
+        view.connect('context-menu', lambda *a: True)
+        view.load_uri(GLib.filename_to_uri(HTML))
+        self.view = view
+
+        win = Gtk.ApplicationWindow(application=self, title='Widgets')
+        win.set_default_size(1180, 700)
+        win.set_icon_name('glass-widgets')
+        win.add(view)
+        win.show_all()
+        self.win = win
+
+    # ---- page <-> python ----
+    def js(self, code):
+        self.view.evaluate_javascript(code, -1, None, None, None, None, None)
+
+    def on_message(self, ucm, result):
+        try:
+            msg = json.loads(result.get_js_value().to_string())
+        except Exception:
+            return
+        cmd = msg.get('cmd')
+        if cmd == 'ready':
+            self.send_layout()
+        elif cmd == 'save':
+            self.save(msg.get('items', []))
+        elif cmd == 'close':
+            self.quit()
+        elif cmd == 'close-dirty':
+            dlg = Gtk.MessageDialog(transient_for=self.win, modal=True, message_type=Gtk.MessageType.QUESTION,
+                                    buttons=Gtk.ButtonsType.NONE, text='Close without saving?')
+            dlg.format_secondary_text('Your changes to the widget layout have not been saved.')
+            dlg.add_buttons('Keep editing', Gtk.ResponseType.CANCEL, 'Close', Gtk.ResponseType.OK)
+            r = dlg.run(); dlg.destroy()
+            if r == Gtk.ResponseType.OK:
+                self.quit()
+
+    def current(self):
+        out = []
+        for entry in self.settings.get_strv('enabled-desklets'):
+            parts = entry.split(':')
+            if len(parts) >= 4 and parts[0] == UUID:
+                out.append({'id': parts[1], 'kind': instance_kind(parts[1]), 'x': int(parts[2]), 'y': int(parts[3])})
+        return out
+
+    def send_layout(self, dirty=False):
+        items = self.current()
+        sizes = cinnamon_eval(
+            "JSON.stringify(global.settings.get_strv('enabled-desklets').map(s => { let p = s.split(':');"
+            " let d = imports.ui.deskletManager.get_object_for_instance(p[1]);"
+            " return d ? [p[1], Math.round(d.actor.width), Math.round(d.actor.height)] : null; }).filter(x => x))") or []
+        size = {i: (w, h) for i, w, h in sizes}
+        for it in items:
+            if it['id'] in size and size[it['id']][0] > 0:
+                it['w'], it['h'] = size[it['id']]
+        dock = cinnamon_eval(
+            "JSON.stringify(imports.ui.main.panelManager.panels.filter(p => p && p.panelPosition === 1)"
+            ".map(p => { let b = p._centerBox; let [x, y] = b.get_transformed_position();"
+            " return [Math.round(x) - 12, Math.round(p.actor.y) - 6, Math.round(b.width) + 24, Math.round(p.actor.height) + 12]; })[0] || null)")
+        scr = Gdk.Screen.get_default()
+        data = {'screen': [scr.get_width(), scr.get_height()],
+                'wallpaper': Gio.Settings.new('org.cinnamon.desktop.background').get_string('picture-uri'),
+                'top': 40, 'dock': dock, 'items': items, 'dirty': dirty}
+        self.js('window.loadLayout(%s)' % json.dumps(data))
+
+    def save(self, items):
+        try:
+            schema = json.load(open(SCHEMA))
+        except Exception:
+            schema = {'kind': {'type': 'combobox', 'default': 'clock', 'description': 'Widget',
+                               'options': {k: k for k in KINDS}}}
+        others = [e for e in self.settings.get_strv('enabled-desklets') if not e.startswith(UUID + ':')]
+        used = set()
+        for e in self.settings.get_strv('enabled-desklets'):
+            try:
+                used.add(int(e.split(':')[1]))
+            except Exception:
+                pass
+        next_id = max([self.settings.get_int('next-desklet-id')] + [u + 1 for u in used])
+        ours = []
+        os.makedirs(SPICES, exist_ok=True)
+        for it in items:
+            kind = it.get('kind') if it.get('kind') in KINDS else 'clock'
+            inst = it.get('id')
+            if inst is None:
+                inst = str(next_id)
+                next_id += 1
+                conf = json.loads(json.dumps(schema))
+                for v in conf.values():
+                    v['value'] = v.get('default')
+                conf['kind']['value'] = kind
+                with open(os.path.join(SPICES, f'{inst}.json'), 'w') as f:
+                    json.dump(conf, f, indent=4)
+            ours.append(f'{UUID}:{inst}:{int(it["x"])}:{int(it["y"])}')
+        self.settings.set_int('next-desklet-id', next_id)
+        self.settings.set_strv('enabled-desklets', others + ours)
+        Gio.Settings.sync()
+        # new widgets need a moment to appear before their real size can be read back
+        GLib.timeout_add(1500, lambda: (self.send_layout(), self.js("window.saved('Saved: widgets moved on the desktop')"), False)[2])
+
+
+if __name__ == '__main__':
+    if not os.path.exists(HTML):
+        sys.exit('glass-widgets-editor: missing ' + HTML)
+    sys.exit(Editor().run(sys.argv))

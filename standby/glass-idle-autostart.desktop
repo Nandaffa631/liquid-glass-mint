@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Glass idle (StandBy clock and sleep)
+Comment=After 15 min away show the StandBy clock, after 60 min put the PC to sleep (liquid-glass-project)
+Exec=glass-idle
+Terminal=false
+NoDisplay=true
+X-GNOME-Autostart-enabled=true

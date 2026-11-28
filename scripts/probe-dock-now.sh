@@ -1,0 +1,3 @@
+#!/bin/bash
+# Read-only: dock actor right now + focus window + pointer.
+gdbus call --session --dest org.Cinnamon --object-path /org/Cinnamon --method org.Cinnamon.Eval "let p = Main.panelManager.panels.find(q => q && q.panelPosition == 1); let f = global.display.focus_window; let [x, y] = global.get_pointer(); 'dock x=' + Math.round(p.actor.x) + ' y=' + p.actor.y.toFixed(1) + ' w=' + Math.round(p.actor.width) + ' op=' + p.actor.opacity + ' visible=' + p.actor.visible + ' scale=' + p.actor.scale_x + ' | focus=' + (f ? f.get_wm_class() + ' max=' + f.get_maximized() : '-') + ' | pointer=' + x + ',' + y"

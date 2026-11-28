@@ -1,0 +1,73 @@
+#!/bin/bash
+# glass-profile: switch between the Daily (Liquid Glass) and Gaming desktop profiles.
+#   glass-profile gaming   -> turn off blur, wobbly, rounded corners and window animations;
+#                             let fullscreen games bypass the compositor
+#   glass-profile daily    -> restore exactly what was on before "gaming"
+#   glass-profile status
+# Called automatically by GameMode (~/.config/gamemode.ini) when a game starts/ends.
+# User-level only: changes 3 Cinnamon gsettings keys, nothing else.
+set -u
+STATE="${XDG_STATE_HOME:-$HOME/.local/state}/glass-profile"
+LOG="$STATE/log"
+mkdir -p "$STATE"
+# Expensive effects switched off while gaming. The dock stays (it is cheap and hides over fullscreen games).
+# NEVER add compiz-windows-effect here: disabling it while Cinnamon runs crashed Cinnamon on 2026-11-26
+# (SIGSEGV in libupower-glib during JS garbage collection of the UPowerGlib.Client it creates).
+# Wobbly costs nothing unless a window is being dragged, so leaving it on during games is fine.
+HEAVY=("BlurCinnamon@klangman" "RoundedCorners@klangman")
+
+log() { printf '%s %s\n' "$(date '+%F %T')" "$*" >> "$LOG"; }
+
+case "${1:-status}" in
+  gaming)
+    if [ -f "$STATE/saved" ]; then log "gaming: already active"; echo "already in gaming profile"; exit 0; fi
+    {
+      echo "ext=$(gsettings get org.cinnamon enabled-extensions)"
+      echo "effects=$(gsettings get org.cinnamon desktop-effects)"
+      echo "unredirect=$(gsettings get org.cinnamon.muffin unredirect-fullscreen-windows)"
+    } > "$STATE/saved.tmp" && mv "$STATE/saved.tmp" "$STATE/saved"
+    current="$(gsettings get org.cinnamon enabled-extensions)"
+    new="$(python3 -I -c '
+import ast, sys
+cur = ast.literal_eval(sys.argv[1].removeprefix("@as "))
+heavy = set(sys.argv[2:])
+print(str([e for e in cur if e not in heavy]))' "$current" "${HEAVY[@]}")"
+    gsettings set org.cinnamon enabled-extensions "$new"
+    gsettings set org.cinnamon desktop-effects false
+    gsettings set org.cinnamon.muffin unredirect-fullscreen-windows true
+    log "gaming: on (extensions now $new)"
+    echo "gaming profile ON"
+    ;;
+  daily)
+    if [ ! -f "$STATE/saved" ]; then log "daily: nothing saved, no change"; echo "already in daily profile"; exit 0; fi
+    ext="$(sed -n 's/^ext=//p' "$STATE/saved")"
+    eff="$(sed -n 's/^effects=//p' "$STATE/saved")"
+    unr="$(sed -n 's/^unredirect=//p' "$STATE/saved")"
+    gsettings set org.cinnamon.muffin unredirect-fullscreen-windows "$unr"
+    gsettings set org.cinnamon desktop-effects "$eff"
+    # Blur Cinnamon and Rounded Corners treat being switched off as "uninstalled" and set new-install=1,
+    # so each would show a "Welcome to ..." notification after every game. Clear that flag first.
+    for uuid in "${HEAVY[@]}"; do
+      cfg="$HOME/.config/cinnamon/spices/$uuid/$uuid.json"
+      [ -f "$cfg" ] || continue
+      python3 -I -c '
+import json, sys
+p = sys.argv[1]; d = json.load(open(p))
+if d.get("new-install", {}).get("value"):
+    d["new-install"]["value"] = 0
+    json.dump(d, open(p, "w"), indent=4)
+' "$cfg" 2>/dev/null || true
+    done
+    gsettings set org.cinnamon enabled-extensions "$ext"
+    mv "$STATE/saved" "$STATE/saved.last"
+    log "daily: restored (extensions $ext)"
+    echo "daily profile restored"
+    ;;
+  status)
+    if [ -f "$STATE/saved" ]; then echo "profile: GAMING"; else echo "profile: daily"; fi
+    echo "extensions: $(gsettings get org.cinnamon enabled-extensions)"
+    echo "window animations: $(gsettings get org.cinnamon desktop-effects)"
+    echo "fullscreen unredirect: $(gsettings get org.cinnamon.muffin unredirect-fullscreen-windows)"
+    ;;
+  *) echo "usage: glass-profile {gaming|daily|status}"; exit 2;;
+esac

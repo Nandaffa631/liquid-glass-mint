@@ -1,0 +1,95 @@
+#!/bin/bash
+# glass-appearance: switch the whole Liquid Glass desktop between light and dark.
+#   glass-appearance light | dark | toggle | status
+# Switches together: GTK + window-border theme (MacTahoe-Light/-Dark), Cinnamon shell theme
+# (LiquidGlass-Light/-Dark), icons (WhiteSur / WhiteSur-dark), the app colour-scheme hint, and
+# Blur Cinnamon's glass tint colours (white glass / dark glass), and the MacTahoe GTK4/libadwaita CSS in
+# ~/.config/gtk-4.0 (Stage 34). User level only, no sudo.
+# The first run saves the values it is about to change in ~/.local/state/glass-appearance/original.
+set -euo pipefail
+[ "$(id -u)" != 0 ] || { echo "do not run as root"; exit 1; }
+
+STATE="${XDG_STATE_HOME:-$HOME/.local/state}/glass-appearance"
+BLUR_UUID="BlurCinnamon@klangman"
+BLUR_JSON="$HOME/.config/cinnamon/spices/$BLUR_UUID/$BLUR_UUID.json"
+
+current() { case "$(gsettings get org.cinnamon.theme name)" in *Light*) echo light ;; *) echo dark ;; esac; }
+
+save_original() {
+    [ -d "$STATE/original" ] && return 0
+    mkdir -p "$STATE/original"
+    {
+        echo "org.cinnamon.desktop.interface gtk-theme $(gsettings get org.cinnamon.desktop.interface gtk-theme)"
+        echo "org.gnome.desktop.interface gtk-theme $(gsettings get org.gnome.desktop.interface gtk-theme)"
+        echo "org.cinnamon.desktop.wm.preferences theme $(gsettings get org.cinnamon.desktop.wm.preferences theme)"
+        echo "org.cinnamon.theme name $(gsettings get org.cinnamon.theme name)"
+        echo "org.cinnamon.desktop.interface icon-theme $(gsettings get org.cinnamon.desktop.interface icon-theme)"
+        echo "org.x.apps.portal color-scheme $(gsettings get org.x.apps.portal color-scheme 2>/dev/null || echo n/a)"
+    } > "$STATE/original/gsettings.txt"
+    [ -f "$BLUR_JSON" ] && cp -a "$BLUR_JSON" "$STATE/original/"
+}
+
+blur_tint() {   # $1 = light|dark: rewrite Blur's tint colours, then ask Cinnamon to reload them
+    [ -f "$BLUR_JSON" ] || return 0
+    local keys
+    keys=$(python3 -I - "$BLUR_JSON" "$1" <<'EOF'
+import json, sys
+path, mode = sys.argv[1], sys.argv[2]
+presets = {   # key prefix: (dark colour, dark opacity, light colour, light opacity)
+    # "" = Blur's general settings, used by the top bar, dock, notifications, Alt+Tab and OSD
+    # (they have no override on). Popup menus and tooltips have their own overrides.
+    "":         ("rgb(255,255,255)", 14, "rgb(255,255,255)", 58),
+    "popup":    ("rgb(18,18,24)",    38, "rgb(246,246,250)", 45),
+    "tooltips": ("rgb(18,18,24)",    45, "rgb(246,246,250)", 50),
+}
+d = json.load(open(path))
+changed = []
+for prefix, (dc, do, lc, lo) in presets.items():
+    col, op = (lc, lo) if mode == "light" else (dc, do)
+    pre = prefix + "-" if prefix else ""
+    for key, val in ((pre + "blendColor", col), (pre + "opacity", op)):
+        if key in d and d[key].get("value") != val:
+            d[key]["value"] = val
+            changed.append(key)
+json.dump(d, open(path, "w"), indent=4)
+print(" ".join(changed))
+EOF
+)
+    for k in $keys; do
+        dbus-send --session --dest=org.Cinnamon --type=method_call /org/Cinnamon \
+            org.Cinnamon.updateSetting string:"$BLUR_UUID" string:"$BLUR_UUID" string:"$k" string:"" 2>/dev/null || true
+    done
+}
+
+gtk4() {   # $1 = Light|Dark: point GTK4 / libadwaita apps at the matching MacTahoe build (Stage 34)
+    local d="$HOME/.config/gtk-4.0"
+    [ -d "$d/MacTahoe-$1" ] || return 0
+    printf '/* glass-appearance (liquid-glass-project): MacTahoe for GTK4/libadwaita apps */\n@import url("MacTahoe-%s/gtk.css");\n' "$1" > "$d/gtk.css"
+}
+
+apply() {   # $1 = light|dark
+    local mode="$1" Mode gtk icons scheme
+    if [ "$mode" = light ]; then Mode=Light; icons=WhiteSur; scheme=prefer-light
+    else Mode=Dark; icons=WhiteSur-dark; scheme=prefer-dark; fi
+    gtk="MacTahoe-$Mode"
+    for t in "$HOME/.themes/$gtk" "$HOME/.themes/LiquidGlass-$Mode"; do
+        [ -d "$t" ] || { echo "missing theme: $t"; exit 1; }
+    done
+    save_original
+    gsettings set org.cinnamon.desktop.interface gtk-theme "$gtk"
+    gsettings set org.gnome.desktop.interface gtk-theme "$gtk"
+    gsettings set org.cinnamon.desktop.wm.preferences theme "$gtk"
+    gsettings set org.cinnamon.desktop.interface icon-theme "$icons"
+    gsettings set org.x.apps.portal color-scheme "$scheme" 2>/dev/null || true
+    gtk4 "$Mode"
+    blur_tint "$mode"
+    gsettings set org.cinnamon.theme name "LiquidGlass-$Mode"
+    echo "appearance: $mode"
+}
+
+case "${1:-status}" in
+    light|dark) apply "$1" ;;
+    toggle) if [ "$(current)" = light ]; then apply dark; else apply light; fi ;;
+    status) echo "appearance: $(current)" ;;
+    *) echo "usage: glass-appearance light|dark|toggle|status"; exit 2 ;;
+esac

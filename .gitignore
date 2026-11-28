@@ -1,0 +1,24 @@
+# Kept local only (not pushed):
+# backup/       dconf dumps and copies of personal settings taken before each stage
+# screenshots/  captures of the real desktop (open apps, browser tabs, chat sidebar)
+# downloads/    third-party archives and clones (700+ MB; get them from their own repos)
+# reports/      raw probe output, includes window titles and pointer traces
+backup/
+screenshots/
+downloads/
+reports/
+__pycache__/
+*.pyc
+# tool / editor files (some only appear inside Claude Code's sandbox)
+.claude/
+.idea
+.vscode
+.mcp.json
+.bash_profile
+.bashrc
+.profile
+.zprofile
+.zshrc
+.ripgreprc
+.gitconfig
+.gitmodules

@@ -1,0 +1,9 @@
+{
+    "uuid": "control-center@liquid-glass",
+    "name": "Control Center",
+    "description": "macOS-style Control Center: Wi-Fi, Do Not Disturb, Night Light, Gaming Mode, screenshot, settings and volume. Every tile is a real control. Written for this machine by liquid-glass-project.",
+    "version": "1.0",
+    "max-instances": 1,
+    "url": "",
+    "author": "liquid-glass-project"
+}

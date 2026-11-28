@@ -1,0 +1,9 @@
+{
+    "uuid": "windows-keys@liquid-glass",
+    "name": "Windows Keys",
+    "description": "Windows-style shortcuts that Cinnamon has no setting for: Super+Down (restore, else minimize), Super+M / Super+Shift+M (minimize all / restore), Super+A (Control Center), Super+I (Settings), Ctrl+Shift+Esc (System Monitor). Written for this machine by liquid-glass-project.",
+    "version": "1.0",
+    "cinnamon-version": ["6.4", "6.6"],
+    "author": "liquid-glass-project",
+    "url": "https://github.com/Nandaffa631/liquid-glass-mint/tree/main/extensions/windows-keys@liquid-glass"
+}

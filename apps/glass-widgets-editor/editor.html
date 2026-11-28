@@ -1,0 +1,189 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Widgets</title>
+<!-- Widgets editor (liquid-glass-project): arrange the Glass Widgets desklets on a scaled copy of the
+     screen, then Save. Talks to glass-widgets-editor (Python) through window.webkit.messageHandlers.app;
+     the Python side calls window.loadLayout({...}) with the screen size, wallpaper and current widgets. -->
+<style>
+  :root { --bg: #16161a; --panel: rgba(255,255,255,0.06); --line: rgba(255,255,255,0.14); --text: #f5f5f7; --dim: rgba(245,245,247,0.6); --accent: #0a84ff; }
+  @media (prefers-color-scheme: light) {
+    :root { --bg: #f2f2f5; --panel: rgba(0,0,0,0.04); --line: rgba(0,0,0,0.12); --text: #1d1d1f; --dim: rgba(29,29,31,0.6); }
+  }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 14px 'Inter', sans-serif; user-select: none; overflow: hidden; }
+  .app { display: flex; height: 100%; }
+  .side { width: 220px; flex: none; padding: 18px 16px; box-sizing: border-box; display: flex; flex-direction: column; gap: 10px;
+          border-right: 1px solid var(--line); }
+  .side h2 { margin: 2px 0 6px; font: 700 20px 'Inter Display', 'Inter', sans-serif; }
+  .side h3 { margin: 12px 0 2px; font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--dim); }
+  button { font: 600 13px 'Inter', sans-serif; color: var(--text); background: var(--panel); border: 1px solid var(--line);
+           border-radius: 10px; padding: 8px 12px; text-align: left; cursor: pointer; transition: background 0.15s, transform 0.1s; }
+  button:hover { background: rgba(127,127,127,0.18); }
+  button:active { transform: scale(0.97); }
+  button.primary { background: var(--accent); border-color: transparent; color: #fff; text-align: center; }
+  button.primary:hover { background: #2a94ff; }
+  button.danger { color: #ff453a; }
+  button:disabled { opacity: 0.4; cursor: default; }
+  .grow { flex: 1; }
+  .note { font-size: 12px; color: var(--dim); line-height: 1.45; }
+  .stage-wrap { flex: 1; display: flex; align-items: center; justify-content: center; padding: 22px; box-sizing: border-box; }
+  #screen { position: relative; border-radius: 12px; overflow: hidden; background: #000 center / cover no-repeat;
+            box-shadow: 0 20px 60px rgba(0,0,0,0.45), 0 0 0 1px var(--line); }
+  .zone { position: absolute; border: 1px dashed rgba(255,255,255,0.35); border-radius: 10px; background: rgba(255,255,255,0.06);
+          color: rgba(255,255,255,0.6); font-size: 10px; display: flex; align-items: center; justify-content: center; pointer-events: none; }
+  .w { position: absolute; box-sizing: border-box; border-radius: 14px; cursor: grab; color: #fff; overflow: hidden;
+       background: rgba(30,30,36,0.45); border: 1px solid rgba(255,255,255,0.35);
+       -webkit-backdrop-filter: blur(10px) saturate(160%); backdrop-filter: blur(10px) saturate(160%);
+       box-shadow: 0 6px 18px rgba(0,0,0,0.35); padding: 7px 9px; font-size: 10px; transition: box-shadow 0.15s, transform 0.12s; }
+  .w.sel { box-shadow: 0 0 0 1.5px rgba(255,255,255,0.75), 0 10px 26px rgba(0,0,0,0.45); }
+  .w.drag, .w.sel.drag { cursor: grabbing; transform: scale(1.03); box-shadow: 0 16px 34px rgba(0,0,0,0.5); }   /* no outline while dragging */
+  .w b { display: block; font-size: 9px; letter-spacing: 0.06em; text-transform: uppercase; opacity: 0.65; }
+  .w .big { font: 700 22px 'Inter Display', 'Inter', sans-serif; margin-top: 2px; }
+  .w .bars i { display: block; height: 3px; border-radius: 2px; margin-top: 6px; background: rgba(255,255,255,0.2); }
+  .w .bars i::after { content: ''; display: block; height: 100%; border-radius: 2px; width: var(--v); background: var(--c); }
+  .toast { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%) translateY(20px); opacity: 0; transition: all 0.3s;
+           background: rgba(30,30,36,0.9); color: #fff; padding: 9px 16px; border-radius: 99px; font-size: 13px; }
+  .toast.show { opacity: 1; transform: translateX(-50%); }
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="side">
+    <h2>Widgets</h2>
+    <div class="note">Drag widgets on the screen preview. They snap to a small grid and stay clear of the edges.</div>
+    <h3>Add</h3>
+    <button data-add="clock">＋ Clock</button>
+    <button data-add="calendar">＋ Calendar</button>
+    <button data-add="system">＋ System</button>
+    <button data-add="music">＋ Now Playing</button>
+    <h3>Arrange</h3>
+    <button data-arrange="right">Right column</button>
+    <button data-arrange="left">Left column</button>
+    <button data-arrange="grid">Two columns (right)</button>
+    <h3>Selected</h3>
+    <button id="remove" class="danger" disabled>Remove widget</button>
+    <div class="grow"></div>
+    <button id="save" class="primary">Save</button>
+    <button id="close" style="text-align:center">Close</button>
+  </div>
+  <div class="stage-wrap"><div id="screen"></div></div>
+</div>
+<div class="toast" id="toast"></div>
+<script>
+const DEFAULT_SIZE = {clock: [302, 107], calendar: [302, 196], system: [302, 226], music: [302, 140]};
+const NAMES = {clock: 'Clock', calendar: 'Calendar', system: 'System', music: 'Now Playing'};
+const GRID = 8, MARGIN = 16, GAP = 14;
+let S = {w: 1366, h: 768, top: 40, dock: [383, 700, 600, 68]};   // screen, top-bar reserve, dock box
+let items = [];          // {key, id|null, kind, x, y, w, h}
+let scale = 0.6, sel = null, dirty = false, keyN = 0;
+const screen = document.getElementById('screen');
+const post = m => { try { window.webkit.messageHandlers.app.postMessage(JSON.stringify(m)); } catch (e) {} };
+const toast = t => { const el = document.getElementById('toast'); el.textContent = t; el.classList.add('show');
+                     clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove('show'), 1800); };
+
+function fit() {
+  const wrap = screen.parentElement.getBoundingClientRect();
+  scale = Math.min((wrap.width - 44) / S.w, (wrap.height - 44) / S.h);
+  screen.style.width = S.w * scale + 'px'; screen.style.height = S.h * scale + 'px';
+  render();
+}
+addEventListener('resize', fit);
+
+function mock(kind) {
+  if (kind === 'clock') return '<b style="color:#4da3ff">Saturday</b><div class="big">3:29 PM</div>';
+  if (kind === 'calendar') return '<b style="color:#ff6b60">November</b><div style="opacity:.75;margin-top:4px;line-height:1.5">1 2 3 4 5 6 7<br>8 9 10 11 12 13 14<br>15 16 17 18 19 20 21<br>22 23 24 25 26 27 28</div>';
+  if (kind === 'system') return '<b>System</b><div class="bars"><i style="--v:20%;--c:#0a84ff"></i><i style="--v:40%;--c:#30d158"></i><i style="--v:45%;--c:#ff9f0a"></i><i style="--v:45%;--c:#ff375f"></i><i style="--v:60%;--c:#bf5af2"></i></div>';
+  return '<b>Now playing</b><div style="display:flex;gap:6px;margin-top:5px"><span style="width:28px;height:28px;border-radius:6px;background:linear-gradient(135deg,#5e5ce6,#ff375f)"></span><span style="opacity:.8">Song title<br>Artist</span></div>';
+}
+
+function render() {
+  screen.querySelectorAll('.w, .zone').forEach(e => e.remove());
+  const z = (x, y, w, h, t) => { const d = document.createElement('div'); d.className = 'zone'; d.textContent = t;
+    Object.assign(d.style, {left: x * scale + 'px', top: y * scale + 'px', width: w * scale + 'px', height: h * scale + 'px'}); screen.appendChild(d); };
+  z(S.w * 0.32, 4, S.w * 0.36, S.top - 8, 'top bar');
+  z(S.dock[0], S.dock[1], S.dock[2], S.dock[3], 'dock');
+  for (const it of items) {
+    const d = document.createElement('div');
+    d.className = 'w' + (it === sel ? ' sel' : '');
+    d.innerHTML = mock(it.kind);
+    Object.assign(d.style, {left: it.x * scale + 'px', top: it.y * scale + 'px', width: it.w * scale + 'px', height: it.h * scale + 'px',
+                            fontSize: Math.max(8, 16 * scale) + 'px'});
+    d.addEventListener('pointerdown', e => startDrag(e, it, d));
+    screen.appendChild(d);
+  }
+  document.getElementById('remove').disabled = !sel;
+}
+
+function clamp(it) {
+  it.x = Math.max(MARGIN, Math.min(S.w - it.w - MARGIN, Math.round(it.x / GRID) * GRID));
+  it.y = Math.max(S.top, Math.min(S.h - it.h - MARGIN, Math.round(it.y / GRID) * GRID));
+}
+
+function startDrag(e, it, el) {
+  e.preventDefault(); sel = it; render();
+  const el2 = [...screen.querySelectorAll('.w')][items.indexOf(it)];
+  el2.classList.add('drag'); try { el2.setPointerCapture(e.pointerId); } catch (err) {}
+  const sx = e.clientX, sy = e.clientY, ox = it.x, oy = it.y;
+  const move = ev => {
+    it.x = ox + (ev.clientX - sx) / scale; it.y = oy + (ev.clientY - sy) / scale; clamp(it);
+    el2.style.left = it.x * scale + 'px'; el2.style.top = it.y * scale + 'px';
+  };
+  const up = () => { el2.removeEventListener('pointermove', move); el2.removeEventListener('pointerup', up);
+                     el2.classList.remove('drag'); dirty = true; };
+  el2.addEventListener('pointermove', move); el2.addEventListener('pointerup', up);
+}
+
+function freeSpot(w, h) {
+  for (let x = S.w - w - 24; x >= MARGIN; x -= w + GAP)
+    for (let y = S.top + 8; y + h <= S.h - MARGIN; y += GRID) {
+      if (!items.some(o => x < o.x + o.w + 6 && o.x < x + w + 6 && y < o.y + o.h + 6 && o.y < y + h + 6)) return [x, y];
+    }
+  return [S.w / 2 - w / 2, S.h / 2 - h / 2];
+}
+
+function arrange(how) {
+  const order = ['clock', 'calendar', 'system', 'music'];
+  const list = [...items].sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind));
+  if (how === 'grid') {
+    let col = [S.w - 302 - 24, S.w - 2 * 302 - 24 - GAP], ys = [S.top + 8, S.top + 8];
+    for (const it of list) { const c = ys[0] <= ys[1] ? 0 : 1; it.x = col[c]; it.y = ys[c]; ys[c] += it.h + GAP; clamp(it); }
+  } else {
+    let y = S.top + 8; const x = how === 'left' ? 24 : S.w - 302 - 24;
+    for (const it of list) { it.x = x; it.y = y; y += it.h + GAP; clamp(it); }
+  }
+  dirty = true; render();
+}
+
+document.querySelectorAll('[data-add]').forEach(b => b.addEventListener('click', () => {
+  const kind = b.dataset.add, [w, h] = DEFAULT_SIZE[kind], [x, y] = freeSpot(w, h);
+  const it = {key: 'n' + (++keyN), id: null, kind, x, y, w, h}; clamp(it);
+  items.push(it); sel = it; dirty = true; render(); toast(NAMES[kind] + ' added');
+}));
+document.querySelectorAll('[data-arrange]').forEach(b => b.addEventListener('click', () => arrange(b.dataset.arrange)));
+document.getElementById('remove').addEventListener('click', () => {
+  if (!sel) return; items = items.filter(i => i !== sel); sel = null; dirty = true; render();
+});
+addEventListener('keydown', e => { if ((e.key === 'Delete' || e.key === 'Backspace') && sel) document.getElementById('remove').click(); });
+document.getElementById('save').addEventListener('click', () => {
+  post({cmd: 'save', items: items.map(i => ({id: i.id, kind: i.kind, x: Math.round(i.x), y: Math.round(i.y)}))});
+});
+document.getElementById('close').addEventListener('click', () => post({cmd: dirty ? 'close-dirty' : 'close'}));
+screen.addEventListener('pointerdown', e => { if (e.target === screen) { sel = null; render(); } });
+
+// called from Python
+window.loadLayout = data => {
+  S.w = data.screen[0]; S.h = data.screen[1];
+  if (data.top) S.top = data.top;
+  if (data.dock) S.dock = data.dock;
+  if (data.wallpaper) screen.style.backgroundImage = `url("${data.wallpaper}")`;
+  items = data.items.map(i => ({key: 'e' + i.id, id: i.id, kind: i.kind, x: i.x, y: i.y,
+                                w: i.w || DEFAULT_SIZE[i.kind][0], h: i.h || DEFAULT_SIZE[i.kind][1]}));
+  sel = null; dirty = !!data.dirty; fit();
+};
+window.saved = msg => { dirty = false; toast(msg || 'Saved'); };
+fit();
+post({cmd: 'ready'});
+</script>
+</body>
+</html>

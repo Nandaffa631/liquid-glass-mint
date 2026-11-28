@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Widgets
+Comment=Arrange the glass widgets on your desktop
+Exec=glass-widgets-editor
+Icon=glass-widgets
+Terminal=false
+Categories=Settings;DesktopSettings;
+Keywords=widget;desklet;desktop;clock;calendar;
+StartupNotify=true

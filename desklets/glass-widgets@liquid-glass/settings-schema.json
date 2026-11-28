@@ -1,0 +1,13 @@
+{
+    "kind": {
+        "type": "combobox",
+        "default": "clock",
+        "description": "Widget",
+        "options": {
+            "Clock": "clock",
+            "Calendar": "calendar",
+            "System (CPU, RAM, temperatures)": "system",
+            "Now playing": "music"
+        }
+    }
+}
