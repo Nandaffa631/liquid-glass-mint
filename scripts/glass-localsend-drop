@@ -1,14 +1,18 @@
 #!/usr/bin/env python3
-# glass-localsend-drop (liquid-glass-project, Stage 39)
+# glass-localsend-drop (liquid-glass-project, Stage 40)
 #
-# A small glass widget on the desktop for LocalSend:
-#   drop files or folders on it  -> they open in LocalSend's Send page (also when LocalSend is already running)
-#   click it                     -> pick files, same result
-#   press and drag it            -> move it; the position is remembered (~/.config/glass-widgets/localsend.json)
-# It is a tiny GTK window, not a Cinnamon desklet, because Cinnamon does not pass dropped file data to desklets.
-# It lives on the desktop layer (under windows). When any drag starts anywhere (XFixes reports a new owner of the
-# XdndSelection), it rises above all windows so it can take the drop, and goes back down after the button is let go.
-# Light/dark follows the Cinnamon theme (LiquidGlass-Light / -Dark).
+# Drop support for the LocalSend card of Glass Widgets (the "localsend" kind of glass-widgets@liquid-glass).
+# The card itself is a desklet: same glass, added, moved and removed in the Widgets app like the others.
+# Cinnamon does not hand dropped files to desklets, so this helper runs in the background (autostart) and:
+#   - watches for drags anywhere on the screen (XFixes reports a new owner of the XdndSelection);
+#   - while a drag is going on, puts a drop target exactly over every LocalSend card, above all windows
+#     (the card writes where it is to ~/.cache/glass-widgets/localsend.json), so it works over maximized apps too;
+#   - a drop there opens the files in LocalSend's Send page (also when LocalSend is already running);
+#   - after the button is let go, the drop targets go away again. Nothing is shown otherwise.
+#
+#   glass-localsend-drop            run the drop helper (single instance)
+#   glass-localsend-drop --choose   pick files and send them with LocalSend (the card runs this when clicked)
+#   glass-localsend-drop FILE...    send these files with LocalSend
 
 import fcntl
 import json
@@ -24,31 +28,15 @@ from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gtk  # noqa: E402
 try:
     from Xlib import X, display as xdisplay
     from Xlib.ext import xfixes
-except Exception:      # without python-xlib the widget still works, it just stays under windows during drags
+except Exception:      # without python-xlib only clicking the card works
     xdisplay = None
 
 HOME = os.path.expanduser("~")
 LOCALSEND = os.path.join(HOME, ".local/opt/localsend_app/localsend_app")
 LOGO_PNG = os.path.join(HOME, ".local/opt/localsend_app/data/flutter_assets/assets/img/logo-128.png")
-CONF = os.path.join(HOME, ".config/glass-widgets/localsend.json")
+RECTS = os.path.join(GLib.get_user_cache_dir(), "glass-widgets", "localsend.json")
 LOCK = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "glass-localsend-drop.lock")
-W, H, R = 260, 84, 22          # same width and corner radius as the Glass Widgets cards
 ACCENT = (0x0a / 255, 0x84 / 255, 0xff / 255)
-
-
-def load_pos():
-    try:
-        with open(CONF) as f:
-            d = json.load(f)
-        return int(d["x"]), int(d["y"])
-    except Exception:
-        return 24, 616     # bottom-left: clear of the desktop icons (top-left) and the dock (bottom centre)
-
-
-def save_pos(x, y):
-    os.makedirs(os.path.dirname(CONF), exist_ok=True)
-    with open(CONF, "w") as f:
-        json.dump({"x": x, "y": y}, f)
 
 
 def send(paths):
@@ -60,69 +48,74 @@ def send(paths):
     return True
 
 
-class DropWidget(Gtk.Window):
-    def __init__(self):
+def load_rects():
+    try:
+        with open(RECTS) as f:
+            d = json.load(f)
+        return {k: (int(v["x"]), int(v["y"]), int(v["w"]), int(v["h"]), int(v.get("radius", 22)))
+                for k, v in d.items() if v["w"] > 1 and v["h"] > 1}
+    except Exception:
+        return {}
+
+
+def choose():
+    Gtk.init(None)
+    dlg = Gtk.FileChooserNative.new("Send with LocalSend", None, Gtk.FileChooserAction.OPEN, "Send", "Cancel")
+    dlg.set_select_multiple(True)
+    if dlg.run() == Gtk.ResponseType.ACCEPT:
+        send([f.get_path() for f in dlg.get_files()])
+    dlg.destroy()
+
+
+class DropTarget(Gtk.Window):
+    """A copy of the LocalSend card, shown above all windows over the card while a drag is going on."""
+
+    def __init__(self, theme):
         super().__init__(title="LocalSend drop")
-        self.set_wmclass("glass-localsend-drop", "Glass-localsend-drop")
+        self.theme = theme
         self.set_decorated(False)
         self.set_resizable(False)
-        self.set_default_size(W, H)
-        self.set_keep_below(True)
         self.stick()
         self.set_skip_taskbar_hint(True)
         self.set_skip_pager_hint(True)
         self.set_type_hint(Gdk.WindowTypeHint.UTILITY)
         self.set_accept_focus(False)
-        screen = self.get_screen()
-        visual = screen.get_rgba_visual()
+        self.set_keep_above(True)
+        visual = self.get_screen().get_rgba_visual()
         if visual:
             self.set_visual(visual)
         self.set_app_paintable(True)
-
         self.hover = False
         self.flash = None
-        self.press = None
-        self.save_id = 0
-        self.theme = Gio.Settings.new("org.cinnamon.theme")
-        self.theme.connect("changed::name", lambda *a: self.restyle())
+        self.radius = 22
 
         box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=14)
-        box.set_margin_start(18)
+        box.set_margin_start(21)
         box.set_margin_end(18)
-        box.set_margin_top(14)
-        box.set_margin_bottom(14)
-        self.icon = Gtk.Image.new_from_pixbuf(self.logo(48))
-        box.pack_start(self.icon, False, False, 0)
+        box.set_valign(Gtk.Align.CENTER)
+        box.pack_start(Gtk.Image.new_from_pixbuf(self.logo(44)), False, False, 0)
         text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1)
         text.set_valign(Gtk.Align.CENTER)
-        self.title = Gtk.Label(xalign=0)
-        self.main = Gtk.Label(xalign=0)
-        self.sub = Gtk.Label(xalign=0)
+        self.title, self.main, self.sub = Gtk.Label(xalign=0), Gtk.Label(xalign=0), Gtk.Label(xalign=0)
         for w in (self.title, self.main, self.sub):
             text.pack_start(w, False, False, 0)
         box.pack_start(text, True, True, 0)
         self.add(box)
 
         self.connect("draw", self.on_draw)
-        self.add_events(Gdk.EventMask.BUTTON_PRESS_MASK | Gdk.EventMask.BUTTON_RELEASE_MASK |
-                        Gdk.EventMask.POINTER_MOTION_MASK)
-        self.connect("button-press-event", self.on_press)
-        self.connect("motion-notify-event", self.on_motion)
-        self.connect("button-release-event", self.on_release)
-        self.connect("configure-event", self.on_configure)
-
         self.drag_dest_set(Gtk.DestDefaults.ALL, [], Gdk.DragAction.COPY)
         self.drag_dest_add_uri_targets()
         self.connect("drag-motion", self.on_drag_motion)
         self.connect("drag-leave", lambda *a: self.set_hover(False))
         self.connect("drag-data-received", self.on_drop)
 
-        self.move(*load_pos())
-        self.restyle()
-        self.lifted = False
-        self.watch_drags()
+    def place(self, rect):
+        x, y, w, h, self.radius = rect
+        s = max(1, self.get_scale_factor())
+        self.set_size_request(w // s, h // s)
+        self.resize(w // s, h // s)
+        self.move(x // s, y // s)
 
-    # ---- look ----
     def logo(self, size):
         theme = Gtk.IconTheme.get_default()
         for name in ("org.localsend.localsend_app", "localsend_app", "localsend"):
@@ -138,14 +131,14 @@ class DropWidget(Gtk.Window):
 
     def restyle(self):
         fg = "#1d1d1f" if self.light() else "#ffffff"
-        dim = "rgba(0,0,0,0.55)" if self.light() else "rgba(255,255,255,0.6)"
+        dim = "#000000' fgalpha='55%" if self.light() else "#ffffff' fgalpha='60%"     # Pango has no rgba()
         if self.flash:
             main, sub = self.flash
         elif self.hover:
             main, sub = "Release to send", "Opens in LocalSend"
         else:
             main, sub = "Drop files to send", "or click to choose"
-        self.title.set_markup(f"<span size='7500' weight='bold' letter_spacing='1024' foreground='{dim}'>LOCALSEND</span>")
+        self.title.set_markup(f"<span size='8000' weight='bold' letter_spacing='1024' foreground='{dim}'>LOCALSEND</span>")
         self.main.set_markup(f"<span size='11000' weight='bold' foreground='{fg}'>{GLib.markup_escape_text(main)}</span>")
         self.sub.set_markup(f"<span size='9000' foreground='{dim}'>{GLib.markup_escape_text(sub)}</span>")
         self.queue_draw()
@@ -155,7 +148,7 @@ class DropWidget(Gtk.Window):
         cr.set_operator(0)          # clear
         cr.paint()
         cr.set_operator(2)          # over
-        r = R
+        r = min(self.radius, h / 2)
         cr.new_sub_path()
         cr.arc(w - r - 0.5, r + 0.5, r, -1.5708, 0)
         cr.arc(w - r - 0.5, h - r - 0.5, r, 0, 1.5708)
@@ -163,11 +156,11 @@ class DropWidget(Gtk.Window):
         cr.arc(r + 0.5, r + 0.5, r, 3.1416, 4.7124)
         cr.close_path()
         if self.light():
-            cr.set_source_rgba(0.98, 0.98, 0.99, 0.82 if not self.hover else 0.92)
+            cr.set_source_rgba(0.98, 0.98, 0.99, 0.84 if not self.hover else 0.94)
         else:
-            cr.set_source_rgba(0.086, 0.086, 0.10, 0.66 if not self.hover else 0.78)
+            cr.set_source_rgba(0.086, 0.086, 0.10, 0.70 if not self.hover else 0.82)
         cr.fill_preserve()
-        if self.hover:
+        if self.hover or self.flash:
             cr.set_source_rgba(*ACCENT, 0.95)
             cr.set_line_width(2)
         else:
@@ -181,66 +174,6 @@ class DropWidget(Gtk.Window):
             self.hover = on
             self.restyle()
 
-    def show_flash(self, main, sub, ms=1600):
-        self.flash = (main, sub)
-        self.restyle()
-
-        def clear():
-            self.flash = None
-            self.restyle()
-            return False
-        GLib.timeout_add(ms, clear)
-
-    # ---- rise above windows while a drag is in progress ----
-    def watch_drags(self):
-        if xdisplay is None:
-            return
-        try:
-            self.xd = xdisplay.Display()
-            self.xd.xfixes_query_version()
-            atom = self.xd.intern_atom("XdndSelection")
-            self.xd.xfixes_select_selection_input(self.xd.screen().root, atom,
-                                                  xfixes.XFixesSetSelectionOwnerNotifyMask)
-            self.xd.flush()
-            GLib.io_add_watch(self.xd.fileno(), GLib.PRIORITY_DEFAULT, GLib.IO_IN, self.on_x_event)
-        except Exception as e:
-            print("drag watch off:", e)
-
-    def on_x_event(self, fd, cond):
-        try:
-            while self.xd.pending_events():
-                ev = self.xd.next_event()
-                if getattr(ev, "owner", 0):
-                    self.lift(True)
-        except Exception:
-            pass
-        return True
-
-    def button_held(self):
-        try:
-            return bool(self.xd.screen().root.query_pointer().mask & X.Button1Mask)
-        except Exception:
-            return False
-
-    def lift(self, up):
-        if up == self.lifted:
-            return
-        self.lifted = up
-        self.set_keep_below(not up)
-        self.set_keep_above(up)
-        if up:
-            gw = self.get_window()
-            if gw:
-                gw.raise_()
-            GLib.timeout_add(120, self.check_release)
-
-    def check_release(self):
-        if self.button_held():
-            return True
-        GLib.timeout_add(700, lambda: (self.lift(False), False)[1])     # time for the drop to arrive
-        return False
-
-    # ---- drop ----
     def on_drag_motion(self, widget, ctx, x, y, time):
         self.set_hover(True)
         Gdk.drag_status(ctx, Gdk.DragAction.COPY, time)
@@ -251,64 +184,103 @@ class DropWidget(Gtk.Window):
         paths = [Gio.File.new_for_uri(u).get_path() for u in (data.get_uris() or [])]
         n = len([p for p in paths if p])
         if send(paths):
-            self.show_flash(f"Sent {n} item{'s' if n != 1 else ''} to LocalSend", "Pick a device there")
+            self.flash = (f"Sent {n} item{'s' if n != 1 else ''} to LocalSend", "Pick a device there")
         else:
-            self.show_flash("Nothing to send", "Only local files and folders")
+            self.flash = ("Nothing to send", "Only local files and folders")
+        self.restyle()
 
-    # ---- click to choose, press-and-drag to move ----
-    def on_press(self, widget, ev):
-        if ev.button == 1:
-            self.press = (ev.x_root, ev.y_root, ev.time)
-        return True
-
-    def on_motion(self, widget, ev):
-        if self.press and (abs(ev.x_root - self.press[0]) > 6 or abs(ev.y_root - self.press[1]) > 6):
-            self.begin_move_drag(1, int(self.press[0]), int(self.press[1]), self.press[2])
-            self.press = None
-        return True
-
-    def on_release(self, widget, ev):
-        if self.press and ev.button == 1:
-            self.press = None
-            self.choose()
-        return True
-
-    def choose(self):
-        dlg = Gtk.FileChooserNative.new("Send with LocalSend", None, Gtk.FileChooserAction.OPEN, "Send", "Cancel")
-        dlg.set_select_multiple(True)
-        if dlg.run() == Gtk.ResponseType.ACCEPT:
-            paths = [f.get_path() for f in dlg.get_files()]
-            if send(paths):
-                n = len(paths)
-                self.show_flash(f"Sent {n} item{'s' if n != 1 else ''} to LocalSend", "Pick a device there")
-        dlg.destroy()
-
-    def on_configure(self, widget, ev):
-        if self.save_id:
-            GLib.source_remove(self.save_id)
-
-        def save():
-            self.save_id = 0
-            x, y = self.get_position()
-            save_pos(x, y)
+        def done():
+            self.flash = None
+            self.hide()
             return False
-        self.save_id = GLib.timeout_add(700, save)
+        GLib.timeout_add(1800, done)
+
+
+class Helper:
+    def __init__(self):
+        self.theme = Gio.Settings.new("org.cinnamon.theme")
+        self.targets = {}
+        self.active = False
+        self.xd = xdisplay.Display()
+        self.xd.xfixes_query_version()
+        atom = self.xd.intern_atom("XdndSelection")
+        self.xd.xfixes_select_selection_input(self.xd.screen().root, atom, xfixes.XFixesSetSelectionOwnerNotifyMask)
+        self.xd.flush()
+        GLib.io_add_watch(self.xd.fileno(), GLib.PRIORITY_DEFAULT, GLib.IO_IN, self.on_x_event)
+
+    def on_x_event(self, fd, cond):
+        try:
+            while self.xd.pending_events():
+                ev = self.xd.next_event()
+                if getattr(ev, "owner", 0):
+                    self.drag_started()
+        except Exception:
+            pass
+        return True
+
+    def drag_started(self):
+        if self.active:
+            return
+        rects = load_rects()
+        if not rects:
+            return
+        self.active = True
+        for key in list(self.targets):
+            if key not in rects:
+                self.targets.pop(key).destroy()
+        for key, rect in rects.items():
+            t = self.targets.get(key) or DropTarget(self.theme)
+            self.targets[key] = t
+            t.flash = None
+            t.hover = False
+            t.restyle()
+            t.place(rect)
+            t.show_all()
+            gw = t.get_window()
+            if gw:
+                gw.raise_()
+        GLib.timeout_add(120, self.check_release)
+
+    def button_held(self):
+        try:
+            return bool(self.xd.screen().root.query_pointer().mask & X.Button1Mask)
+        except Exception:
+            return False
+
+    def check_release(self):
+        if self.button_held():
+            return True
+        GLib.timeout_add(700, self.drag_ended)      # time for the drop to arrive
+        return False
+
+    def drag_ended(self):
+        self.active = False
+        for t in self.targets.values():
+            if not t.flash:                          # a target showing "Sent" hides itself afterwards
+                t.hide()
         return False
 
 
 def main():
+    if not os.path.exists(LOCALSEND):
+        print("LocalSend not found at " + LOCALSEND)
+        return 1
+    args = sys.argv[1:]
+    if args[:1] == ["--choose"]:
+        choose()
+        return 0
+    if args:
+        return 0 if send([os.path.abspath(a) for a in args]) else 1
     lock = open(LOCK, "w")
     try:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError:
         print("glass-localsend-drop is already running")
         return 0
-    if not os.path.exists(LOCALSEND):
-        print("LocalSend not found at " + LOCALSEND)
+    if xdisplay is None:
+        print("python3-xlib is missing: drops are off (clicking the card still works)")
         return 1
-    win = DropWidget()
-    win.connect("destroy", Gtk.main_quit)
-    win.show_all()
+    Helper()
     Gtk.main()
     return 0
 

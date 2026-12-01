@@ -4,6 +4,9 @@
 //   calendar  this month, today marked (redrawn when the date changes)
 //   system    CPU %, RAM used, GPU and CPU temperature (reads /proc and /sys every 3 s)
 //   music     now playing from any MPRIS player, with previous / play-pause / next (D-Bus, every 3 s)
+//   localsend drop files on it (or click it) to send them with LocalSend. Cinnamon does not hand dropped
+//             files to desklets, so the card writes where it is on screen to ~/.cache/glass-widgets/localsend.json
+//             and the helper glass-localsend-drop puts a drop target exactly over it while a drag is going on.
 // Runs inside the Cinnamon process: no extra program, no web engine. Colours come from the theme
 // (.lg-widget* classes in LiquidGlass-Dark / LiquidGlass-Light), so it follows light and dark mode.
 const Desklet = imports.ui.desklet;
@@ -16,6 +19,8 @@ const CinnamonDesktop = imports.gi.CinnamonDesktop;
 const Util = imports.misc.util;
 
 const EDITOR = GLib.get_home_dir() + '/.local/bin/glass-widgets-editor';
+const LS_HELPER = GLib.get_home_dir() + '/.local/bin/glass-localsend-drop';
+const LS_RECTS = GLib.get_user_cache_dir() + '/glass-widgets/localsend.json';
 
 const decoder = new TextDecoder();
 
@@ -68,6 +73,7 @@ class GlassWidgets extends Desklet.Desklet {
 
     on_desklet_removed() {
         this.clearTimers();
+        this.writeRect(null);
     }
 
     build() {
@@ -77,7 +83,9 @@ class GlassWidgets extends Desklet.Desklet {
         if (this.kind === 'calendar') this.buildCalendar(box);
         else if (this.kind === 'system') this.buildSystem(box);
         else if (this.kind === 'music') this.buildMusic(box);
+        else if (this.kind === 'localsend') this.buildLocalSend(box);
         else this.buildClock(box);
+        if (this.kind !== 'localsend') this.writeRect(null);
         this.setContent(box);
     }
 
@@ -85,6 +93,49 @@ class GlassWidgets extends Desklet.Desklet {
         let l = new St.Label({text: text || '', style_class: cls});
         if (parent) parent.add_child(l);
         return l;
+    }
+
+    // ---- LocalSend ----
+    buildLocalSend(box) {
+        let btn = new St.Button({reactive: true, track_hover: true, x_expand: true, style: 'padding: 0;'});
+        let row = new St.BoxLayout({style: 'spacing: 14px;'});
+        row.add_child(new St.Icon({icon_name: 'org.localsend.localsend_app', icon_type: St.IconType.FULLCOLOR,
+                                   icon_size: 44, y_align: Clutter.ActorAlign.CENTER}));
+        let text = new St.BoxLayout({vertical: true, y_align: Clutter.ActorAlign.CENTER, x_expand: true});
+        this.label('LOCALSEND', 'lg-widget-title', text);
+        this.label('Drop files to send', 'lg-widget-value', text).style = 'font-size: 11pt; padding-top: 1px;';
+        this.label('or click to choose', 'lg-widget-sub', text);
+        row.add_child(text);
+        btn.set_child(row);
+        btn.connect('clicked', () => Util.spawn([LS_HELPER, '--choose']));
+        box.add_child(btn);
+        // tell the drop helper where this card is (also after it moves)
+        let write = () => {
+            if (this.kind !== 'localsend' || !this.box) return;
+            let [x, y] = this.box.get_transformed_position();
+            let [w, h] = this.box.get_transformed_size();
+            if (w > 1 && h > 1) this.writeRect([Math.round(x), Math.round(y), Math.round(w), Math.round(h)]);
+        };
+        this.sigs.push([this.actor, this.actor.connect('notify::allocation', write)]);
+        this.sigs.push([box, box.connect('notify::allocation', write)]);
+        // and a cheap re-check (nothing is written unless the rect changed): covers moves without a relayout
+        this.timers.push(GLib.timeout_add(GLib.PRIORITY_LOW, 3000, () => { write(); return GLib.SOURCE_CONTINUE; }));
+    }
+
+    // rects of every LocalSend card, keyed by desklet id; null removes this one
+    writeRect(rect) {
+        let sig = rect ? rect.join(',') : '';
+        if (sig === this._lsRect) return;
+        this._lsRect = sig;
+        let all = {};
+        try { all = JSON.parse(readText(LS_RECTS) || '{}'); } catch (e) {}
+        let key = String(this.instance_id);
+        if (rect === null || this.kind !== 'localsend') delete all[key];
+        else all[key] = {x: rect[0], y: rect[1], w: rect[2], h: rect[3], radius: 22};
+        try {
+            GLib.mkdir_with_parents(GLib.path_get_dirname(LS_RECTS), 0o755);
+            GLib.file_set_contents(LS_RECTS, JSON.stringify(all));
+        } catch (e) {}
     }
 
     // ---- clock ----

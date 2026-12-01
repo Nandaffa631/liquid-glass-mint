@@ -16,7 +16,7 @@ Everything that was built, installed and changed on this PC from 26 to 28 Novemb
 - **Light and dark mode**, one button.
 - **Glass lock screen**, with a transition from the StandBy clock.
 - **StandBy:** a full-screen clock with 6 faces. Appears after 15 idle minutes; the PC really sleeps after 1 hour.
-- **Glass desktop widgets:** clock, calendar, system, now playing. Arranged in the **Widgets** app.
+- **Glass desktop widgets:** clock, calendar, system, now playing, LocalSend (drop files to send). Arranged in the **Widgets** app.
 - **Windows-style shortcuts** for hands used to Windows (Win+Shift+S, Win+L, Win+M, Win+Tab, Ctrl+Shift+Esc…).
 - A **Control Center** written for this setup.
 - **Automatic Gaming Mode** through GameMode; the dock never shows over a game.
@@ -34,9 +34,9 @@ Everything that was built, installed and changed on this PC from 26 to 28 Novemb
 | **Glass Motion** (extension, v1.0) | `~/.local/share/cinnamon/extensions/glass-motion@liquid-glass` | `extensions/glass-motion@liquid-glass/` | Open, close, maximize, unmaximize, tile: cubic-bezier curves, maximize without stretched contents, the animation clock starts at the first drawn frame |
 | **Big Brother Eye** (extension, v1.0) | `~/.local/share/cinnamon/extensions/big-brother-eye@liquid-glass` | `extensions/big-brother-eye@liquid-glass/` | The menu eye comes alive: follows the pointer, blinks, sweeps like a surveillance camera when idle, dilates when the pointer is near, narrows on hover; tooltip BIG BROTHER IS WATCHING YOU |
 | **Windows Keys** (extension, v1.0) | `~/.local/share/cinnamon/extensions/windows-keys@liquid-glass` | `extensions/windows-keys@liquid-glass/` | Smart Win+↓, Win+M / Win+Shift+M, Win+A, Win+I, Ctrl+Shift+Esc |
-| **LocalSend drop widget** (`glass-localsend-drop`) | `~/.local/bin/glass-localsend-drop` + autostart | `scripts/glass-localsend-drop` | Glass card on the desktop: drop files/folders or click to choose, they open in LocalSend's Send page (also when it is already open). Rises above windows during any drag |
+| **LocalSend drop helper** (`glass-localsend-drop`) | `~/.local/bin/glass-localsend-drop` + autostart | `scripts/glass-localsend-drop` | Makes the LocalSend widget a drop target: during any drag it puts a drop target exactly over the card, above all windows; dropped files open in LocalSend's Send page (also when it is already open). `--choose` = file picker (clicking the card) |
 | **Control Center** (applet) | `~/.local/share/cinnamon/applets/control-center@liquid-glass` | `applets/control-center@liquid-glass/` | Wi‑Fi, Do Not Disturb, Night Light, Gaming Mode, Microphone, Appearance (light/dark), StandBy, Sleep, Screenshot, Display, Wallpaper, Settings, volume |
-| **Glass Widgets** (desklet, v1.1) | `~/.local/share/cinnamon/desklets/glass-widgets@liquid-glass` | `desklets/glass-widgets@liquid-glass/` | Clock, Calendar, System (CPU, RAM, GPU/CPU temperature, disk), Now Playing with ⏮ ⏯ ⏭. Runs inside Cinnamon (no extra process). Right-click → Edit widgets… |
+| **Glass Widgets** (desklet, v1.1) | `~/.local/share/cinnamon/desklets/glass-widgets@liquid-glass` | `desklets/glass-widgets@liquid-glass/` | Clock, Calendar, System (CPU, RAM, GPU/CPU temperature, disk), Now Playing with ⏮ ⏯ ⏭, LocalSend (drop files or click to send). Runs inside Cinnamon (no extra process). Right-click → Edit widgets… |
 | **Widgets app** (`glass-widgets-editor`) | `~/.local/bin`, `~/.local/share/glass-widgets/`, icon, menu entry, pinned on the dock | `apps/glass-widgets-editor/` | Arrange the widgets on a screen preview: drag, add, remove, auto-arrange, Save |
 | **StandBy** (`glass-standby`) | `~/.local/bin/glass-standby`, `~/.local/share/glass-standby/standby.html` | `scripts/glass-standby`, `standby/standby.html` | See below |
 | **glass-idle** | `~/.local/bin/glass-idle` + autostart | `scripts/glass-idle` | See below |
@@ -132,6 +132,7 @@ Studied only, never run:
 | 31 | 28 Nov | Windows-style shortcuts via gsettings + the Windows Keys extension |
 | 32 | 28 Nov | One motion system for open, close, maximize, unmaximize, minimize, restore (Glass Motion + Magic Lamp patch): no jiggle, maximize without stretched contents, genie from ~33 to ~50–60 fps |
 | 32b–35 | 28 Nov | Dock tweaks that went wrong (full-width bars, a dock that never hid, two Cinnamon freezes), all recorded in the CHANGELOG |
+| 40 | 1 Dec | LocalSend becomes a Glass Widgets card (same glass, in the Widgets app); the helper only catches drops over it |
 | 39 | 1 Dec | LocalSend drop widget on the desktop |
 | 38 | 29 Nov–1 Dec | Dock hide delay 5.5 → 2.67 s (measured: starts sinking at 2.84 s); the menu eye is animated (Big Brother Eye) |
 | 36–37 | 28 Nov | Dock code restored to Stage 28, then each request re-applied with an automated pointer test: 10 px float, centred icons, 5.5 s hide delay, no hover jitter. GTK4 apps get traffic-light buttons. An always-auto-hide dock is not possible yet |

@@ -798,6 +798,19 @@ Checked: System Monitor reopened after the change shows the red/yellow/green but
 
 Dock jitter while hovering: not reproduced by me yet; `scripts/record-dock-hover.sh` (read-only) records the dock and pointer every 50 ms while the user hovers.
 
+## Stage 40: LocalSend as a Glass Widgets card (2026-12-01), user request
+
+User: make the LocalSend widget like the other widgets: same category, editable in the Widgets app, with the Liquid Glass look.
+
+| Change | sudo | Rollback |
+|---|---|---|
+| Glass Widgets gets a fifth kind, **LocalSend** (`desklet.js`, `settings-schema.json`): LocalSend icon, "Drop files to send", "or click to choose", same card and blur as the others. Clicking it runs `glass-localsend-drop --choose` (file picker → LocalSend). The card writes its screen rect to `~/.cache/glass-widgets/localsend.json` (on relayout and a 3 s check; nothing is written unless it changed) and removes it when it is removed or switched to another kind | No | `bash scripts/stage40-localsend-glass-widget.sh --rollback` |
+| Widgets app: "＋ LocalSend" button, preview card, default size, auto-arrange order (`editor.html`, `KINDS` in `glass-widgets-editor`) | No | same |
+| `glass-localsend-drop` no longer shows its own window. While a drag is going on (XFixes, as in Stage 39) it shows a drop target exactly over each LocalSend card, above all windows, with the card's look; blue rim while hovering, "Sent N items to LocalSend / Pick a device there" after a drop, then it hides. Also fixed: the small title and second line never showed in Stage 39 (Pango does not accept `rgba()` colours) | No | same |
+| One LocalSend card added at the bottom left (desklet 6 at 16,632, where the Stage 39 window was); the Stage 39 position file `~/.config/glass-widgets/localsend.json` is removed. One Cinnamon restart (`scripts/stage40-localsend-glass-widget.sh`) | No | same |
+
+Tested (`scripts/test-stage40.sh`): the card renders with the same glass as the others (`screenshots/stage40-card.png`); pressing its button opens the "Send with LocalSend" file picker, which the test closed; the Widgets app shows "＋ LocalSend" and the card in its preview; a real XDND drag from a test window onto the card while a maximized test calculator covered it: drop target shown above at exactly 16,632 302×80, "Sent 1 item to LocalSend", and gone afterwards. LocalSend's selection count stayed at 3 because the test file was already in it from Stage 39.
+
 ## Stage 39: LocalSend drop widget (2026-12-01), user request
 
 User: a LocalSend widget to drop files on, instead of looking for LocalSend in the top bar.

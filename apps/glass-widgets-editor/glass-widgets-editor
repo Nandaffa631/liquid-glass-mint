@@ -20,7 +20,7 @@ UUID = 'glass-widgets@liquid-glass'
 HTML = os.path.join(GLib.get_user_data_dir(), 'glass-widgets', 'editor.html')
 SPICES = os.path.join(GLib.get_user_config_dir(), 'cinnamon', 'spices', UUID)
 SCHEMA = os.path.join(GLib.get_user_data_dir(), 'cinnamon', 'desklets', UUID, 'settings-schema.json')
-KINDS = ('clock', 'calendar', 'system', 'music')
+KINDS = ('clock', 'calendar', 'system', 'music', 'localsend')
 
 
 def cinnamon_eval(js):

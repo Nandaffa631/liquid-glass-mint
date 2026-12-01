@@ -57,6 +57,7 @@
     <button data-add="calendar">＋ Calendar</button>
     <button data-add="system">＋ System</button>
     <button data-add="music">＋ Now Playing</button>
+    <button data-add="localsend">＋ LocalSend</button>
     <h3>Arrange</h3>
     <button data-arrange="right">Right column</button>
     <button data-arrange="left">Left column</button>
@@ -71,8 +72,8 @@
 </div>
 <div class="toast" id="toast"></div>
 <script>
-const DEFAULT_SIZE = {clock: [302, 107], calendar: [302, 196], system: [302, 226], music: [302, 140]};
-const NAMES = {clock: 'Clock', calendar: 'Calendar', system: 'System', music: 'Now Playing'};
+const DEFAULT_SIZE = {clock: [302, 107], calendar: [302, 196], system: [302, 226], music: [302, 140], localsend: [302, 100]};
+const NAMES = {clock: 'Clock', calendar: 'Calendar', system: 'System', music: 'Now Playing', localsend: 'LocalSend'};
 const GRID = 8, MARGIN = 16, GAP = 14;
 let S = {w: 1366, h: 768, top: 40, dock: [383, 700, 600, 68]};   // screen, top-bar reserve, dock box
 let items = [];          // {key, id|null, kind, x, y, w, h}
@@ -94,6 +95,7 @@ function mock(kind) {
   if (kind === 'clock') return '<b style="color:#4da3ff">Saturday</b><div class="big">3:29 PM</div>';
   if (kind === 'calendar') return '<b style="color:#ff6b60">November</b><div style="opacity:.75;margin-top:4px;line-height:1.5">1 2 3 4 5 6 7<br>8 9 10 11 12 13 14<br>15 16 17 18 19 20 21<br>22 23 24 25 26 27 28</div>';
   if (kind === 'system') return '<b>System</b><div class="bars"><i style="--v:20%;--c:#0a84ff"></i><i style="--v:40%;--c:#30d158"></i><i style="--v:45%;--c:#ff9f0a"></i><i style="--v:45%;--c:#ff375f"></i><i style="--v:60%;--c:#bf5af2"></i></div>';
+  if (kind === 'localsend') return '<div style="display:flex;gap:8px;align-items:center"><span style="width:26px;height:26px;border-radius:7px;background:#f2f2f2;flex:none;display:grid;place-items:center"><span style="width:14px;height:14px;border-radius:50%;background:#1e7f74;outline:2px dashed #1e7f74;outline-offset:2px"></span></span><span><b>LocalSend</b><span style="font-weight:700">Drop files to send</span></span></div>';
   return '<b>Now playing</b><div style="display:flex;gap:6px;margin-top:5px"><span style="width:28px;height:28px;border-radius:6px;background:linear-gradient(135deg,#5e5ce6,#ff375f)"></span><span style="opacity:.8">Song title<br>Artist</span></div>';
 }
 
@@ -143,7 +145,7 @@ function freeSpot(w, h) {
 }
 
 function arrange(how) {
-  const order = ['clock', 'calendar', 'system', 'music'];
+  const order = ['clock', 'calendar', 'system', 'music', 'localsend'];
   const list = [...items].sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind));
   if (how === 'grid') {
     let col = [S.w - 302 - 24, S.w - 2 * 302 - 24 - GAP], ys = [S.top + 8, S.top + 8];

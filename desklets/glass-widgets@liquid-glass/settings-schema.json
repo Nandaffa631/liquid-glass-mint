@@ -7,7 +7,8 @@
             "Clock": "clock",
             "Calendar": "calendar",
             "System (CPU, RAM, temperatures)": "system",
-            "Now playing": "music"
+            "Now playing": "music",
+            "LocalSend (drop files to send)": "localsend"
         }
     }
 }
