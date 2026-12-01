@@ -55,6 +55,7 @@ Installed but **not enabled** (from the early stages, safe to delete): CinnamonB
 | `glass-widgets-editor` (**Widgets** app) | `~/.local/bin`, `~/.local/share/glass-widgets/` (source `apps/glass-widgets-editor/`) | Arrange the desktop widgets |
 | `glass-standby` | `~/.local/bin` (source `scripts/glass-standby`, `standby/standby.html`) | Full-screen StandBy clock, 6 faces |
 | `glass-idle` | `~/.local/bin`, autostart | 15 idle minutes → StandBy, 60 → sleep |
+| `glass-localsend-drop` (autostart) | `~/.local/bin` (source `scripts/glass-localsend-drop`) | LocalSend drop widget: drop or click to send; rises above windows during drags (XFixes); ~32 MB |
 | `restart-cinnamon.sh` | `scripts/` | Restart Cinnamon once and wait for it (applies dock settings) |
 | `phase6-verify.sh` | `scripts/` | Read-only health check |
 

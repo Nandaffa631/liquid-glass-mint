@@ -798,6 +798,23 @@ Checked: System Monitor reopened after the change shows the red/yellow/green but
 
 Dock jitter while hovering: not reproduced by me yet; `scripts/record-dock-hover.sh` (read-only) records the dock and pointer every 50 ms while the user hovers.
 
+## Stage 39: LocalSend drop widget (2026-12-01), user request
+
+User: a LocalSend widget to drop files on, instead of looking for LocalSend in the top bar.
+
+Findings first:
+- `localsend_app <file…>` opens LocalSend on its Send page with those files selected; when LocalSend is already running the files are added to the open selection (screenshots `localsend-plain`, `localsend-second`: Files 1 → 2).
+- A Cinnamon desklet cannot be the drop target: Cinnamon's XDND handler only reports enter/move/leave, never the dropped data, and only over its own panels.
+
+| Change | sudo | Rollback |
+|---|---|---|
+| `scripts/glass-localsend-drop` → `~/.local/bin`, plus `~/.config/autostart/glass-localsend-drop.desktop` (`scripts/stage39-localsend-widget.sh`). A 260×84 GTK window drawn as the same glass card as the Glass Widgets (light/dark from the Cinnamon theme), keep-below, on all workspaces, not in the taskbar or Alt+Tab, never takes focus. Drop files/folders → `localsend_app <paths>`; click → file chooser; press and drag → move (position saved in `~/.config/glass-widgets/localsend.json`, default bottom-left) | No | `bash scripts/stage39-localsend-widget.sh --rollback` |
+| It rises above all windows while a drag is in progress: XFixes tells it whenever the `XdndSelection` gets a new owner (a drag started anywhere); it goes back under windows 0.7 s after the mouse button is released. A first try with a Cinnamon extension listening to Cinnamon's XDND handler never fired over normal windows and was removed | No | same |
+
+Tested with a real XDND drag (a test source window and a virtual pointer, `scripts/test-localsend-drop.sh`) onto the widget while a maximized test calculator covered it: the widget was above during the drag, showed "Sent 1 item to LocalSend", LocalSend's selection went to Files 3, and afterwards the widget was back under windows (`above=false`). Memory: ~32 MB PSS.
+
+**Incident:** the first drop test ran before the widget could rise, while the Claude app's maximized window covered it, so the test file `localsend-drop-test.txt` (one line of text) was dropped onto the Claude app's sidebar. Nothing was typed or sent. Later runs put a maximized test calculator over the widget so a failed lift could only drop on the calculator.
+
 ## Stage 38: dock delay 2.67 s, animated Big Brother eye (2026-12-01), user request
 
 | Change | sudo | Rollback |
