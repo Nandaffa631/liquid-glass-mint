@@ -1,0 +1,9 @@
+{
+    "uuid": "big-brother-eye@liquid-glass",
+    "name": "Big Brother Eye",
+    "description": "Animates the eye on the menu button (after Orwell's 1984): the pupil follows the pointer anywhere on screen, it blinks, sweeps like a surveillance camera when you stop moving, dilates when the pointer comes close and narrows when you hover it. Written for this machine by liquid-glass-project.",
+    "version": "1.0",
+    "cinnamon-version": ["6.4", "6.6"],
+    "author": "liquid-glass-project",
+    "url": "https://github.com/Nandaffa631/liquid-glass-mint/tree/main/extensions/big-brother-eye@liquid-glass"
+}

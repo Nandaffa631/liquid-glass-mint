@@ -32,6 +32,7 @@ Everything that was built, installed and changed on this PC from 26 to 28 Novemb
 | **Centered Cinnamon Dock patch** | `~/.local/share/cinnamon/extensions/centered-cinnamon-dock@mostlynick3/6.4/extension.js` | `extensions/centered-cinnamon-dock-patched.js` | See below |
 | **Magic Lamp patch** | `~/.local/share/cinnamon/extensions/CinnamonMagicLamp@klangman/5.6/extension.js` | `extensions/magic-lamp-patched.js` | 340 ms genie with symmetric easing (restore = minimize reversed), aims at the middle of the dock icon, fades at the icon end |
 | **Glass Motion** (extension, v1.0) | `~/.local/share/cinnamon/extensions/glass-motion@liquid-glass` | `extensions/glass-motion@liquid-glass/` | Open, close, maximize, unmaximize, tile: cubic-bezier curves, maximize without stretched contents, the animation clock starts at the first drawn frame |
+| **Big Brother Eye** (extension, v1.0) | `~/.local/share/cinnamon/extensions/big-brother-eye@liquid-glass` | `extensions/big-brother-eye@liquid-glass/` | The menu eye comes alive: follows the pointer, blinks, sweeps like a surveillance camera when idle, dilates when the pointer is near, narrows on hover; tooltip BIG BROTHER IS WATCHING YOU |
 | **Windows Keys** (extension, v1.0) | `~/.local/share/cinnamon/extensions/windows-keys@liquid-glass` | `extensions/windows-keys@liquid-glass/` | Smart Win+↓, Win+M / Win+Shift+M, Win+A, Win+I, Ctrl+Shift+Esc |
 | **Control Center** (applet) | `~/.local/share/cinnamon/applets/control-center@liquid-glass` | `applets/control-center@liquid-glass/` | Wi‑Fi, Do Not Disturb, Night Light, Gaming Mode, Microphone, Appearance (light/dark), StandBy, Sleep, Screenshot, Display, Wallpaper, Settings, volume |
 | **Glass Widgets** (desklet, v1.1) | `~/.local/share/cinnamon/desklets/glass-widgets@liquid-glass` | `desklets/glass-widgets@liquid-glass/` | Clock, Calendar, System (CPU, RAM, GPU/CPU temperature, disk), Now Playing with ⏮ ⏯ ⏭. Runs inside Cinnamon (no extra process). Right-click → Edit widgets… |
@@ -130,6 +131,7 @@ Studied only, never run:
 | 31 | 28 Nov | Windows-style shortcuts via gsettings + the Windows Keys extension |
 | 32 | 28 Nov | One motion system for open, close, maximize, unmaximize, minimize, restore (Glass Motion + Magic Lamp patch): no jiggle, maximize without stretched contents, genie from ~33 to ~50–60 fps |
 | 32b–35 | 28 Nov | Dock tweaks that went wrong (full-width bars, a dock that never hid, two Cinnamon freezes), all recorded in the CHANGELOG |
+| 38 | 29 Nov–1 Dec | Dock hide delay 5.5 → 2.67 s (measured: starts sinking at 2.84 s); the menu eye is animated (Big Brother Eye) |
 | 36–37 | 28 Nov | Dock code restored to Stage 28, then each request re-applied with an automated pointer test: 10 px float, centred icons, 5.5 s hide delay, no hover jitter. GTK4 apps get traffic-light buttons. An always-auto-hide dock is not possible yet |
 
 ---

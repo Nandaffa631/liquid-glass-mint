@@ -798,6 +798,15 @@ Checked: System Monitor reopened after the change shows the red/yellow/green but
 
 Dock jitter while hovering: not reproduced by me yet; `scripts/record-dock-hover.sh` (read-only) records the dock and pointer every 50 ms while the user hovers.
 
+## Stage 38: dock delay 2.67 s, animated Big Brother eye (2026-12-01), user request
+
+| Change | sudo | Rollback |
+|---|---|---|
+| Dock `hideDelay` 5500 → 2670 ms (`scripts/try-dock-config.sh -10 2670`, one Cinnamon restart). Measured over a maximized test window (`scripts/test-dock-hide-delay.sh`): the dock starts sinking 2.84 s after the pointer leaves (2.67 s + the fade). Hover test: no jitter, no freeze (worst reply 21 ms) | No | `scripts/try-dock-config.sh -10 5500` |
+| New extension **Big Brother Eye** (`extensions/big-brother-eye@liquid-glass`, `scripts/stage38-eye.sh`): replaces the menu button's static eye with a Cairo-drawn one in the panel text colour. The pupil follows the pointer anywhere on screen, random blinks (sometimes double), a surveillance sweep after 6 s without pointer movement (8.2 s sweep, 14 s still stare, repeated), the pupil dilates within 110 px, the eye narrows while hovered; tooltip BIG BROTHER IS WATCHING YOU. 30 fps only while something moves, 11 fps otherwise, no redraw when nothing changed. The menu's own icon is kept and put back on disable | No | `bash scripts/stage38-eye.sh --rollback` |
+
+Checked (`scripts/test-eye.sh`, pointer moved by a virtual device): far left → pupil x −2.2, far right → +2.4, bottom → y +1.5, near → pupil 1.99, on the eye → lid 0.55 and pupil 2.29; `screenshots/eye-now-crop.png` (local).
+
 ## Stage 36–37: dock restored, then the user's requests re-applied one at a time, each tested (2026-11-28 23:11–23:20)
 
 User: the dock had become worse (full-width glass, no auto-hide, jitter on hover); the task was only the window animations. Approach: restore the last known-good dock, build an automated test, add each request separately.
