@@ -83,6 +83,9 @@ const MT_STATE = GLib.get_user_cache_dir() + '/ministry-of-truth/state.json';
 const BLINK_CHANCE = 0.69;          // minitru blink chance per scheduled check (was 0.60)
 const BLINK_MIN_MS = 1800;          // minitru scheduled-blink interval (faster than the menu eye)
 const BLINK_MAX_MS = 4200;
+const GAZE_LERP = 0.15;            // current gaze lerps toward target ~0.15/frame @60fps
+const PX_RANGE = 55;               // pointer-distance -> gaze scale
+const GAZE_PX = 2.3, GAZE_PY = 1.8;
 function eyeNow() { return GLib.get_monotonic_time() / 1000; }
 function eyeRnd(a, b) { return a + Math.random() * (b - a); }
 function eyeClamp01(x) { return x < 0 ? 0 : x > 1 ? 1 : x; }
@@ -463,9 +466,15 @@ class GlassWidgets extends Desklet.Desklet {
                 tx = Math.max(-2.3, Math.min(2.3, (gx - cx) / 55));
                 ty = Math.max(-1.8, Math.min(1.8, (gy - cy) / 55));
             }
-            let k = 1 - Math.exp(-dt / 90);
+            // smooth: keep legacy px/py AND normalized gaze; both lerp ~0.15/frame, no jumping
+            let k = GAZE_LERP;
             st.px += (tx - st.px) * k;
             st.py += (ty - st.py) * k;
+            if (st.gazeX === undefined) { st.gazeX = 0; st.gazeY = 0; }
+            let txN = Math.max(-1, Math.min(1, tx / GAZE_PX));
+            let tyN = Math.max(-1, Math.min(1, ty / GAZE_PY));
+            st.gazeX += (txN - st.gazeX) * k;
+            st.gazeY += (tyN - st.gazeY) * k;
 
             let ht = area.hover ? 1 : 0;
             st.hover += (ht - st.hover) * (1 - Math.exp(-dt / 110));
@@ -517,7 +526,9 @@ class GlassWidgets extends Desklet.Desklet {
             // TRACKING: move only the pupil, not the whole eye
             G.drawMinitruEye(cr, frame, { scaleX: scale, scaleY: scale,
                                           ox: (w - vw * scale) / 2, oy: (h - vh * scale) / 2,
-                                          pupilDx: st ? (st.px || 0) : 0, pupilDy: st ? (st.py || 0) : 0,
+                                          gazeX: st ? (st.gazeX || 0) : 0, gazeY: st ? (st.gazeY || 0) : 0,
+                                          happy: happy,
+                                          pupilDx: 0, pupilDy: 0,
                                           drawPupil: !(st && happy > 0.5 && open < 0.14) });
             cr.restore();
             if (cr.$dispose) cr.$dispose();

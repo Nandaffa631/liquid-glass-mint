@@ -1006,3 +1006,10 @@ Probe: `ministry-of-truth --classify "…"` prints `simple` or `complex: <reason
 - Fixed `sc`/`map` scaling bug for `{p}` lash/spike/horn items.
 - **Real GJS test (cjs, `imports.cairo`, not node):** `ImageSurface`+`Context`, `drawMinitruEye` for normal + happy1-4 + blink(open=0.5) + shake offset; **0 exceptions**; `surface.writeToPNG`. Mirrored repo->installed; `diff -q` identical; no snake_case left.
   - **Rollback:** `git checkout -- desklets/glass-widgets@liquid-glass/eyeGeometry.js`.
+
+## Tracking polish: smooth gaze, aperture clamp, parallax, narrowing, happy half-strength (local; rollback)
+
+- `eyeGeometry.js` + `desklet.js`. Constants at top: `TRACK_GAZE_LERP=0.15`, `TRACK_HMAX_FRAC=0.40`, `TRACK_VMAX_FRAC=0.25`, `BODY_SHIFT_MIN=1`, `BODY_SHIFT_MAX=2`, `PUPIL_EXTRA`, `PUPIL_NARROW`, `HAPPY_TRACK=0.5`, `GAZE_LERP=0.15`, `PX_RANGE`, `GAZE_PX`, `GAZE_PY`.
+- smoothing: `tickEye` target gaze; current `st.gazeX/Y` (+legacy `st.px/py`) lerp `GAZE_LERP=0.15`/frame; no jumping. pupil inside aperture + **clipped to eye shape**; center clamped to ellipse `(hmax=0.40*halfW, vmax=0.25*halfH)`. parallax: body `BODY_SHIFT` 1-2 toward pointer; pupil shifts more (`PUPIL_EXTRA`); **lashes/spikes/horns follow body only**. pupil slightly narrower near far edge (`PUPIL_NARROW`, horizontal scale). tracking runs in happy at half strength (`HAPPY_TRACK=0.5`).
+- GJS/CJS real-Cairo test: gaze ±1/0 + happy + blink-frame cases, **0 exceptions**, `writeToPNG`. synced repo->installed; `diff -q` identical; no snake_case. node --check.
+  - **Rollback:** `git checkout -- desklets/glass-widgets@liquid-glass/`.
