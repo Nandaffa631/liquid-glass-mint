@@ -37,11 +37,11 @@ function bezierSegments(pts, sharp) {
 }
 
 function emitCurve(cr, pts, sx, sy, ox, oy, sharp, move) {
-    if (move) cr.move_to(ox + pts[0][0] * sx, oy + pts[0][1] * sy);
+    if (move) cr.moveTo(ox + pts[0][0] * sx, oy + pts[0][1] * sy);
     let segs = bezierSegments(pts, sharp);
     for (let k = 0; k < segs.length; k++) {
         let c1 = segs[k][1], c2 = segs[k][2], b = segs[k][3];
-        cr.curve_to(ox + c1[0] * sx, oy + c1[1] * sy, ox + c2[0] * sx, oy + c2[1] * sy, ox + b[0] * sx, oy + b[1] * sy);
+        cr.curveTo(ox + c1[0] * sx, oy + c1[1] * sy, ox + c2[0] * sx, oy + c2[1] * sy, ox + b[0] * sx, oy + b[1] * sy);
     }
 }
 
@@ -84,15 +84,15 @@ function ornamentsFromUpper(upperXs, upperYs, sharp, params, scaleX, scaleY) {
     horns.push({ p: [[xL - 1.5, yL + 0.5], [xL - 5, yL - 3], [xL - 6, yL - 8], [xL - 3, yL - 8]] });
     horns.push({ p: [[xR + 1.5, yR + 0.5], [xR + 5, yR - 3], [xR + 6, yR - 8], [xR + 3, yR - 8]] });
 
-    function sc(poly) { return { p: poly.map(q => [q[0] * scaleX, q[1] * scaleY]) }; }
+    function sc(it) { let poly = it.p || it; return { p: poly.map(q => [q[0] * scaleX, q[1] * scaleY]) }; }
     return { lashes: lashes.map(sc), spikes: spikes.map(sc), horns: horns.map(sc) };
 }
 
 function fillPoly(cr, pts, ox, oy) {
     if (!pts.length) return;
-    cr.new_path(); cr.move_to(ox + pts[0][0], oy + pts[0][1]);
-    for (let i = 1; i < pts.length; i++) cr.line_to(ox + pts[i][0], oy + pts[i][1]);
-    cr.close_path(); cr.fill();
+    cr.newPath(); cr.moveTo(ox + pts[0][0], oy + pts[0][1]);
+    for (let i = 1; i < pts.length; i++) cr.lineTo(ox + pts[i][0], oy + pts[i][1]);
+    cr.closePath(); cr.fill();
 }
 
 // ---- main: draw one keyframe at (ox,oy), viewBox scaled to (vwScaleX,vhScaleY); tracking added by caller ----
@@ -111,22 +111,22 @@ function drawMinitruEye(cr, fr, opts) {
 
     cr.save(); cr.translate(ox, oy);
     // single closed curved shape
-    cr.new_path(); cr.move_to(shape[0][0] * sx, shape[0][1] * sy);
-    emitCurve(cr, shape, sx, sy, 0, 0, allSharp, false); cr.close_path();
-    if (fill) { cr.set_source_rgba(fill[0], fill[1], fill[2], 1); cr.fill_preserve(); }
+    cr.newPath(); cr.moveTo(shape[0][0] * sx, shape[0][1] * sy);
+    emitCurve(cr, shape, sx, sy, 0, 0, allSharp, false); cr.closePath();
+    if (fill) { cr.setSourceRGBA(fill[0], fill[1], fill[2], 1); cr.fillPreserve(); }
     // pupil clipped to shape
     if (fr.pupil && opts.drawPupil !== false) {
         cr.save(); cr.clip(); let p = fr.pupil;
-        cr.set_source_rgba(0.05, 0.05, 0.07, 1); cr.new_path();
+        cr.setSourceRGBA(0.05, 0.05, 0.07, 1); cr.newPath();
         cr.arc((p.x + (opts.pupilDx || 0)) * sx, (p.y + (opts.pupilDy || 0)) * sy, p.r * Math.min(sx, sy), 0, 2 * Math.PI); cr.fill();
         cr.restore();
     }
     // stroke outline
-    cr.set_source_rgba(col[0], col[1], col[2], 1); cr.set_line_width((fr.stroke || 2.5) * Math.min(sx, sy));
-    cr.new_path(); cr.move_to(shape[0][0] * sx, shape[0][1] * sy); emitCurve(cr, shape, sx, sy, 0, 0, allSharp, false); cr.close_path(); cr.stroke();
+    cr.setSourceRGBA(col[0], col[1], col[2], 1); cr.setLineWidth((fr.stroke || 2.5) * Math.min(sx, sy));
+    cr.newPath(); cr.moveTo(shape[0][0] * sx, shape[0][1] * sy); emitCurve(cr, shape, sx, sy, 0, 0, allSharp, false); cr.closePath(); cr.stroke();
 
     // generated ornaments on top
-    cr.set_source_rgba(col[0], col[1], col[2], 1);
+    cr.setSourceRGBA(col[0], col[1], col[2], 1);
     let orn = ornamentsFromUpper(upper.map(p => p[0]), upper.map(p => p[1]), sharp, fr.params || null, sx, sy);
     let og = orn.spikes.concat(orn.horns, orn.lashes);
     for (let i = 0; i < og.length; i++) fillPoly(cr, og[i].p, 0, 0);
