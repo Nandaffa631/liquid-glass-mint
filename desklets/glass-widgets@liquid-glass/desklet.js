@@ -37,7 +37,7 @@ function readText(path) {
 // ---- local eye geometry (pure Cairo; safe fallback keeps the old drawEye) ----
 // Cinnamon local-file import: add THIS desklet's own directory to the module search path,
 // then `imports` the pure module. Keyframes JSON is read with GLib + JSON.parse (no Cinnamon
-// dependency inside eye-geometry.js). See `_eyeGeom()`.
+// dependency inside eyeGeometry.js). See `_eyeGeom()`.
 let _eyeGeom = undefined;     // cached module or null
 let _eyeKF = undefined;       // cached keyframes or null
 let _eyeGeomLogged = false;
@@ -48,9 +48,9 @@ function _eyeGeomLoad(dir) {
         let base = dir || EYE_DIR;
         // exact local-import lines (Cinnamon `imports`):
         imports.searchPath.push(base);                                 // add desklet dir to module search path
-        _eyeGeom = imports['eye-geometry'] || imports.eyeGeometry;     // `imports` the pure module `eye-geometry.js`
+        _eyeGeom = imports.eyeGeometry || imports['eye-geometry'];     // `imports` the pure module `eyeGeometry.js`
         // fall back to the repo copy if not installed
-        if (!_eyeGeom) { imports.searchPath.push(base); _eyeGeom = imports['eye-geometry']; }
+        if (!_eyeGeom) { imports.searchPath.push(base); _eyeGeom = imports.eyeGeometry || imports['eye-geometry']; }
     } catch (e) { _eyeGeom = null; _eyeLogOnce(e); }
     if (_eyeKF === undefined) {
         _eyeKF = null;
@@ -59,7 +59,7 @@ function _eyeGeomLoad(dir) {
     }
     return _eyeGeom;
 }
-function _eyeLogOnce(e) { if (!_eyeGeomLogged) { _eyeGeomLogged = true; try { global.logError('minitru eye-geometry: ' + e); } catch (_) {} } }
+function _eyeLogOnce(e) { if (!_eyeGeomLogged) { _eyeGeomLogged = true; try { global.logError('minitru eye: using legacy, reason: ' + e); } catch (_) {} } }
 
 function findHwmon(name) {
     // /sys/class/hwmon/hwmonN/name == name  ->  that directory
