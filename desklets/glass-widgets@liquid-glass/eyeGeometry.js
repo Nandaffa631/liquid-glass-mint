@@ -12,6 +12,13 @@
 // viewBox 120x50 is scaled to the actual widget size. Existing tracking/blink/shake are applied
 // by the caller; this file only produces geometry/drawing.
 
+// ---- static look matched to the live menu eye (extension.js `almond` + pupil) ----
+const MENU_STROKE = 1.5;        // round-cap line width (scaled by size/16); body itself is FILLED, no outline
+const MENU_LASH_W = 0.70;       // lash main pass width; second thin pass *0.5
+const PUPIL_IRIS = 3.1;         // CLEAR cut-out iris radius (relative), then ring + dot
+const HAPPY_ARCH_W = 1.5;       // happy closed arch stroke width, round caps (like menu closed-lid line)
+const HALO_ALPHA = 0.40;        // optional glow alpha (unused on minitru body; kept for parity)
+
 // ---- tracking (smooth gaze, aperture clamp, parallax, narrowing) ----
 const TRACK_GAZE_LERP = 0.15;     // current gaze lerps to target ~0.15/frame @60fps
 const TRACK_HMAX_FRAC = 0.40;     // pupil center max offset, fraction of eye half-width
@@ -142,31 +149,60 @@ function drawMinitruEye(cr, fr, opts) {
     let pupilDy = dy + gazeY * vmax * PUPIL_EXTRA + (opts.pupilDyExtra || 0);
     let pupilScaleX = 1 - PUPIL_NARROW * (hmax > 0 ? Math.min(1, Math.abs(dx) / hmax) : 0);
 
+    // HAPPY closed arch: tip UP, stroked line HAPPY_ARCH_W round caps, no pupil/fill (like menu closed-lid line)
+    if (opts.happyArch || (fr.name && /arch/.test(fr.name))) {
+        let sscale = Math.min(sx, sy);
+        cr.save(); cr.translate(ox + bodyX, oy + bodyY); cr.setLineCap(1); cr.setLineWidth(HAPPY_ARCH_W * sscale);
+        if (fill) cr.setSourceRGBA(fill[0], fill[1], fill[2], 1); else cr.setSourceRGBA(col[0], col[1], col[2], 1);
+        cr.newPath(); cr.moveTo(shape[0][0] * sx, shape[0][1] * sy); emitCurve(cr, shape, sx, sy, 0, 0, allSharp, false); cr.closePath(); cr.stroke();
+        // ornaments still on top, filled
+        let orn = ornamentsFromUpper(upper.map(p=>p[0]), upper.map(p=>p[1]), sharp, fr.params || null, sx, sy); let sp = orn.spikes.concat(orn.horns);
+        for (let i=0;i<sp.length;i++) fillPoly(cr, sp[i].p, 0, 0);
+        cr.setLineWidth(MENU_LASH_W * sscale);
+        for (let i=0;i<orn.lashes.length;i++){ let pts=orn.lashes[i].p; cr.newPath(); cr.moveTo(pts[0][0],pts[0][1]); for(let j=1;j<pts.length;j++)cr.lineTo(pts[j][0],pts[j][1]); cr.stroke(); }
+        cr.restore(); return;
+    }
+
+    let sscale = Math.min(sx, sy); let scale16 = sscale;   // menu uses s=size/16; we pass explicit scale
+    let CLEAR = (opts.cairo && opts.cairo.Operator) ? opts.cairo.Operator.CLEAR : 0;
+    let OVER = (opts.cairo && opts.cairo.Operator) ? opts.cairo.Operator.OVER : 2;
+
+    // ---- menu-eye matching style: FILLED body, no outline; spikes+horns same fill, no outline; round caps ----
     cr.save(); cr.translate(ox, oy);
     cr.translate(bodyX, bodyY);                       // body parallax; ornaments drawn after this follow body only
-    // single closed curved shape
+    cr.setLineCap(1);                                 // ROUND caps
+    cr.setSourceRGBA(col[0], col[1], col[2], 1);
     cr.newPath(); cr.moveTo(shape[0][0] * sx, shape[0][1] * sy);
     emitCurve(cr, shape, sx, sy, 0, 0, allSharp, false); cr.closePath();
-    if (fill) { cr.setSourceRGBA(fill[0], fill[1], fill[2], 1); cr.fillPreserve(); }
-    // pupil clipped to shape
+    if (fill) cr.setSourceRGBA(fill[0], fill[1], fill[2], 1); else cr.setSourceRGBA(col[0], col[1], col[2], 1);
+    cr.fill();                                        // FILLED body, NOT stroked
+
+    // generated ornaments (spikes + horns + lashes): need the body's clip region for pupil order;
+    // menu draws pupil inside clip; we clip for pupil, restore, then draw ornaments on top.
+    // pupil: cut-out iris (CLEAR) + ring + dot, clipped to eye shape; centre clamped inside aperture
     if (fr.pupil && opts.drawPupil !== false) {
-        cr.save(); cr.clip(); let p = fr.pupil;
-        let px0 = p.x + pupilDx + (opts.pupilDx || 0), py0 = p.y + pupilDy + (opts.pupilDy || 0);
-        cr.setSourceRGBA(0.05, 0.05, 0.07, 1); 
-        // narrower near far edge: scale pupil horizontally around its center
-        let ry = p.r * Math.min(sx, sy), rx = ry * pupilScaleX;
+        let p = fr.pupil; let px0 = p.x + pupilDx + (opts.pupilDx || 0), py0 = p.y + pupilDy + (opts.pupilDy || 0);
+        let ry = p.r * sscale, rx = ry * pupilScaleX; let isc = PUPIL_IRIS * sscale; let iris = Math.max(isc, ry);   // ring clear radius
+        cr.save();
+        cr.newPath(); cr.moveTo(shape[0][0] * sx, shape[0][1] * sy); emitCurve(cr, shape, sx, sy, 0, 0, allSharp, false); cr.closePath(); cr.clip();
+        // CLEAR operator: cut a hole for the iris/ring (menu uses setOperator(0)). NOTE: on a translucent
+        // card background this punches transparent; caller should verify CLEAR output.
+        cr.setOperator(CLEAR); cr.newPath(); cr.arc(px0 * sx, py0 * sy, iris, 0, 2 * Math.PI); cr.fill();
+        cr.setOperator(OVER);
+        // ring + dot (pupil) on top, same ink as body
+        if (fill) cr.setSourceRGBA(fill[0], fill[1], fill[2], 1); else cr.setSourceRGBA(col[0], col[1], col[2], 1);
         cr.newPath(); cr.save(); cr.translate(px0 * sx, py0 * sy); cr.scale(rx / (ry || 1), 1); cr.arc(0, 0, ry, 0, 2 * Math.PI); cr.fill(); cr.restore();
         cr.restore();
     }
-    // stroke outline
-    cr.setSourceRGBA(col[0], col[1], col[2], 1); cr.setLineWidth((fr.stroke || 2.5) * Math.min(sx, sy));
-    cr.newPath(); cr.moveTo(shape[0][0] * sx, shape[0][1] * sy); emitCurve(cr, shape, sx, sy, 0, 0, allSharp, false); cr.closePath(); cr.stroke();
 
-    // generated ornaments on top (follow body only)
-    cr.setSourceRGBA(col[0], col[1], col[2], 1);
+    // ornaments on top, follow body only; filled same colour as body, NO outline
+    if (fill) cr.setSourceRGBA(fill[0], fill[1], fill[2], 1); else cr.setSourceRGBA(col[0], col[1], col[2], 1);
     let orn = ornamentsFromUpper(upper.map(p => p[0]), upper.map(p => p[1]), sharp, fr.params || null, sx, sy);
-    let og = orn.spikes.concat(orn.horns, orn.lashes);
-    for (let i = 0; i < og.length; i++) fillPoly(cr, og[i].p, 0, 0);
+    let sp = orn.spikes.concat(orn.horns);
+    for (let i = 0; i < sp.length; i++) fillPoly(cr, sp[i].p, 0, 0);   // spikes + horns filled, no outline
+    // lashes as thin strokes 0.7/0.5 (menu lash style), round caps, same colour
+    cr.setLineWidth(MENU_LASH_W * sscale); cr.setLineCap(1);
+    for (let i = 0; i < orn.lashes.length; i++) { let pts = orn.lashes[i].p; cr.newPath(); cr.moveTo(pts[0][0], pts[0][1]); for (let j=1;j<pts.length;j++) cr.lineTo(pts[j][0], pts[j][1]); cr.stroke(); }
     cr.restore();
 }
 

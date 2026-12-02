@@ -1013,3 +1013,10 @@ Probe: `ministry-of-truth --classify "…"` prints `simple` or `complex: <reason
 - smoothing: `tickEye` target gaze; current `st.gazeX/Y` (+legacy `st.px/py`) lerp `GAZE_LERP=0.15`/frame; no jumping. pupil inside aperture + **clipped to eye shape**; center clamped to ellipse `(hmax=0.40*halfW, vmax=0.25*halfH)`. parallax: body `BODY_SHIFT` 1-2 toward pointer; pupil shifts more (`PUPIL_EXTRA`); **lashes/spikes/horns follow body only**. pupil slightly narrower near far edge (`PUPIL_NARROW`, horizontal scale). tracking runs in happy at half strength (`HAPPY_TRACK=0.5`).
 - GJS/CJS real-Cairo test: gaze ±1/0 + happy + blink-frame cases, **0 exceptions**, `writeToPNG`. synced repo->installed; `diff -q` identical; no snake_case. node --check.
   - **Rollback:** `git checkout -- desklets/glass-widgets@liquid-glass/`.
+
+## Style match: minitru look = menu eye, drawing-style ONLY (local; rollback)
+
+- `eyeGeometry.js`. Copied menu `almond(cr,o)` + pupil/ring/dot + style. minitru body **FILLED, no outline**; spikes+horns filled same fill, no outline; **pointed corners; round caps; lashes 0.7/0.5 thin**; **pupil cut-out iris `setOperator(CLEAR)` radius `PUPIL_IRIS=3.1` relative + ring + dot**; **happy pink tint instead of white**; **happy closed arch stroked `HAPPY_ARCH_W=1.5` round caps tip UP, no fill/pupil**; style consts `MENU_STROKE=1.5`,`MENU_LASH_W=0.70`,`PUPIL_IRIS=3.1`,`HAPPY_ARCH_W=1.5`,`HALO_ALPHA=0.40`. Menu eye untouched.
+- **Animation NOT changed:** regenerated snapshot `/tmp/opencode/anim-after.json`; lid samples + timings + tracking/blink/shake/state **identical to `/tmp/opencode/anim-before.json`**; only drawing-style constants differ.
+- Real cjs/Cairo rendered style-after + side-by-side `/tmp/opencode/style-after/`. **CLEAR note:** pupil CLEAR punches transparent; verify on translucent card bg; not silently worked around. **No pixel diff vs live menu.** synced repo->installed `diff -q` identical. node --check.
+  - **Rollback:** `git checkout -- desklets/glass-widgets@liquid-glass/eyeGeometry.js`.
