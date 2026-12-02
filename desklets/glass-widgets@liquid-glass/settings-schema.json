@@ -8,6 +8,7 @@
             "Calendar": "calendar",
             "System (CPU, RAM, temperatures)": "system",
             "Now playing": "music",
+            "Ministry of Truth (local minitrue assistant)": "ai",
             "LocalSend (drop files to send)": "localsend"
         }
     }

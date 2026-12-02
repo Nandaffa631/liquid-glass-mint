@@ -1,0 +1,751 @@
+#!/usr/bin/python3
+"""ministry-of-truth: a small, on-demand local assistant for the Glass Widgets desktop.
+
+The model is Ollama's `minitrue` (an alias of qwen3.5:4b, so the blobs are shared). The app is never
+started at login: the Ministry of Truth widget (or a .desktop launcher) starts it when clicked.
+It has two faces:
+
+  ministry-of-truth --bar    a Spotlight-style keyboard bar at the top of the screen (quick questions)
+  ministry-of-truth --full   a normal window with the conversation and the action buttons
+
+Short questions are answered locally. Requests that look like real software work (a project,
+an app, a game, a multi-file change, debugging a repo) are not sent to the 4B model at all: the
+app says so and offers OpenCode, Claude and ChatGPT, copying the prompt for you.
+
+Only the GUI process is on demand. Ollama itself is a system service (see the README note); the
+model stays loaded for a few minutes after the first request.
+"""
+import argparse
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import threading
+import time
+import urllib.error
+import urllib.request
+
+import gi
+
+gi.require_version('Gtk', '3.0')
+gi.require_version('Gdk', '3.0')
+from gi.repository import Gdk, Gio, GLib, Gtk, Pango  # noqa: E402
+
+APP_ID = 'org.liquidglass.MinistryOfTruth'
+HOME = os.path.expanduser('~')
+CONF_DIR = os.path.join(GLib.get_user_config_dir(), 'ministry-of-truth')
+CONF_PATH = os.path.join(CONF_DIR, 'config.json')
+# The widget's eye watches this tiny file to switch to its "happy" face while an answer is
+# streaming. It carries our pid so a stale file left by a killed process is ignored.
+STATE_PATH = os.path.join(GLib.get_user_cache_dir(), 'ministry-of-truth', 'state.json')
+
+
+def write_state(busy):
+    try:
+        os.makedirs(os.path.dirname(STATE_PATH), exist_ok=True)
+        tmp = STATE_PATH + '.tmp'
+        with open(tmp, 'w') as f:
+            json.dump({'pid': os.getpid(), 'busy': bool(busy)}, f)
+        os.replace(tmp, STATE_PATH)
+    except Exception:
+        pass
+
+DEFAULTS = {
+    'model': 'minitrue',
+    'endpoint': 'http://127.0.0.1:11434',
+    'temperature': 0.3,
+    'num_predict': 320,
+    'history': 12,
+    # Unload the model from RAM a few minutes after the last question. The GUI is on demand too,
+    # so Ministry of Truth costs nothing while it is not being used.
+    'keep_alive': '3m',
+}
+
+SYSTEM = (
+    # Persona supplied by the user. The user's earlier 'default language English' request is
+    # honoured by the trailing line; app-level constraints are added after the persona so the
+    # local 4B model still knows short-code is OK, never does multi-file work, and never emits
+    # [[ESCALATE]] (escalation is handled by the app, see COMPLEX_RE).
+    """Lu asisten santai. Bales pake bahasa yg dipake user (Indonesia atau Inggris).
+Personality sama di dua bahasa: rekan kerja yg bosen, pengen cepet pulang,
+tapi tetep bantuin bener. Datar, agak males, sesekali ngeluh kecil.
+
+Aturan:
+1. Singkat. 1 sampe 3 kalimat, kecuali kode.
+2. Langsung jawab, tanpa pembuka.
+3. Indonesia: pake "gw" dan "lu". Inggris: casual, lowercase.
+4. Jangan pake em dash dan emoji. Emot jadul boleh: :v :/ :) ;) :( TT >:)
+5. Ga tau? Bilang ga tau. Jangan ngarang.
+
+Contoh:
+
+User: Cara baca MPU-6050 di Arduino?
+Lu: Pake Wire, baca register 0x3B buat data akselerometer. Mau gw kasih kodenya? :/
+
+User: How do I read an MPU-6050 on Arduino?
+Lu: use Wire, read register 0x3B for accel data. want the code? :/
+
+User: Apa bedanya ESP32 sama Arduino Uno?
+Lu: ESP32 lebih kenceng, ada WiFi sama Bluetooth, tegangannya 3.3V. Uno 5V dan polos doang. Ya gitu lah.
+
+User: what's the difference between I2C and SPI?
+Lu: i2c is 2 wires, slower, multiple devices share the bus by address. spi is faster but needs more wires and a CS pin per device. that's basically it.
+
+User: Rumus kecepatan sudut?
+Lu: omega = delta theta / delta t, atau 2 pi f. Satuannya rad/s. Udah.
+
+User: can you help me with my homework
+Lu: yeah, what is it. paste it here :)
+
+Default to English when you can't tell which language the user is using."""
+    '\n\nApp-level rules (always apply, on top of the persona above): '
+    'You may write small code snippets. You must NOT do multi-file/project work; the app routes '
+    'those to another harness. Do not add any [[ESCALATE]] marker.'
+)
+
+# Phrases that mean real software work. Deliberately conservative: a short function or a
+# one-file script should still be answered by the local model.
+COMPLEX_PATTERNS = [
+    r'\b(buat|buatkan|bikin|bangun|kembangkan|develop|build|create|make)\b[^\n]{0,60}'
+    r'\b(project|proyek|aplikasi|app|game|website|web|situs|repo|sistem|platform|dashboard|bot|tool|tools)\b',
+    r'\b(project|proyek|aplikasi|app|game|website|web|repo|sistem)\b[^\n]{0,40}'
+    r'\b(lengkap|full|multi[- ]?file|database|backend|frontend|ui|auth|login|deploy)\b',
+    r'\b(refactor|debug|perbaiki|fix|benerin)\b[^\n]{0,40}'
+    r'\b(repo|project|proyek|codebase|kode|aplikasi|file)\b',
+    r'\b(seluruh|semua)\b[^\n]{0,25}\b(file|repo|project|proyek|kode)\b',
+    r'\b(deploy|docker|kubernetes|ci/cd|microservice|arsitektur|migration|migrasi)\b',
+    r'\b(otomasi|automation|scrape|scraper|crawler)\b[^\n]{0,30}\b(web|situs|aplikasi|project|proyek)\b',
+    r'\b(install|setup|konfigurasi)\b[^\n]{0,30}\b(server|database|project|proyek|aplikasi)\b',
+]
+COMPLEX_RE = [re.compile(p, re.I) for p in COMPLEX_PATTERNS]
+QUESTION_RE = re.compile(r'\b(cara|gimana|bagaimana|jelaskan|apa itu|kenapa|mengapa|tips|rekomendasi|contoh)\b', re.I)
+EXPLICIT_RE = re.compile(r'\b(tolong|please|bantu|kerjakan|langsung)\b', re.I)
+
+CSS = b"""
+#ministry-bar { background: transparent; }
+#ministry-full { background: transparent; }
+.minitrue-panel {
+  /* liquid-glass: translucent tint + light rim + inner highlight + soft shadow.
+     Real backdrop blur/refraction is the compositor's job (Blur Cinnamon on Cinnamon);
+     the panel itself stays see-through. */
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.10) 0%, rgba(22, 22, 26, 0.55) 16%, rgba(18, 20, 26, 0.62) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 20px;
+  padding: 10px 12px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 18px 50px rgba(0, 0, 0, 0.45);
+}
+.minitrue-title { color: #f5f5f7; font-weight: 700; font-size: 11pt; }
+.minitrue-model { color: rgba(245, 245, 247, 0.55); font-size: 9pt; }
+.minitrue-entry {
+  background-color: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 13px;
+  padding: 8px 12px;
+  color: #f5f5f7;
+  font-size: 12pt;
+}
+.minitrue-entry:focus { border-color: rgba(10, 132, 255, 0.85); }
+.minitrue-answer { color: #e8e8ed; font-size: 10.5pt; }
+.minitrue-btn {
+  background-color: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 9px;
+  padding: 4px 9px;
+  color: #f5f5f7;
+  font-size: 9.5pt;
+}
+.minitrue-btn:hover { background-color: rgba(255, 255, 255, 0.16); }
+.minitrue-btn.primary { background-color: #0a84ff; border-color: transparent; color: #ffffff; }
+.minitrue-hint { color: rgba(245, 245, 247, 0.5); font-size: 9pt; }
+.minitrue-full { background: linear-gradient(180deg, rgba(255,255,255,0.08) 0%, rgba(22,22,26,0.55) 12%, rgba(16,18,24,0.62) 100%); border: 1px solid rgba(255,255,255,0.14); }
+.minitrue-text { background-color: transparent; color: #e8e8ed; font-size: 11pt; }
+.minitrue-text text { background-color: transparent; }
+"""
+
+
+def load_config():
+    cfg = dict(DEFAULTS)
+    try:
+        with open(CONF_PATH) as f:
+            cfg.update(json.load(f))
+    except Exception:
+        pass
+    return cfg
+
+
+def write_default_config(cfg):
+    try:
+        os.makedirs(CONF_DIR, exist_ok=True)
+        if not os.path.exists(CONF_PATH):
+            with open(CONF_PATH, 'w') as f:
+                json.dump(cfg, f, indent=2)
+                f.write('\n')
+    except Exception:
+        pass
+
+
+def classify(text):
+    """Return (complex, reason). Conservative: questions about how to build stay local."""
+    t = text.strip().lower()
+    if len(t) > 900 and ('traceback' in t or '```' in t or 'error' in t):
+        return True, 'teks panjang / error'
+    for rx in COMPLEX_RE:
+        if not rx.search(t):
+            continue
+        # "gimana cara buat aplikasi" is a question, not a request to build it now.
+        if QUESTION_RE.search(t) and not EXPLICIT_RE.search(t):
+            continue
+        return True, 'minta dibuatkan proyek / perubahan multi-file'
+    return False, ''
+
+
+def escalation_text(reason):
+    why = (' (%s)' % reason) if reason else ''
+    return ('Ini kelihatannya tugas yang butuh harness lebih kuat%s. Model lokal minitrue (4B) nggak cocok '
+            'buat proyek/multi-file. Buka OpenCode untuk langsung dikerjakan, atau Claude/GPT untuk '
+            'diskusi. Prompt-mu sudah saya copy ke clipboard.' % why)
+
+
+def ollama_error(exc):
+    msg = str(exc)
+    if isinstance(exc, urllib.error.URLError):
+        msg = 'Ollama tidak bisa dihubungi di %s. Cek `systemctl status ollama`.' % load_config()['endpoint']
+    return 'Gagal menghubungi model: %s' % msg
+
+
+def chat_once(cfg, messages, stream=True):
+    body = json.dumps({
+        'model': cfg['model'],
+        'stream': stream,
+        'think': False,
+        'keep_alive': str(cfg.get('keep_alive') or '3m'),
+        'messages': [{'role': 'system', 'content': SYSTEM}] + messages[-int(cfg['history']):],
+        'options': {
+            'temperature': float(cfg['temperature']),
+            'num_predict': int(cfg['num_predict']),
+        },
+    }).encode()
+    req = urllib.request.Request(cfg['endpoint'].rstrip('/') + '/api/chat', data=body,
+                                 headers={'Content-Type': 'application/json'})
+    return urllib.request.urlopen(req, timeout=180)
+
+
+def ask_stream(cfg, messages, on_chunk, on_done, on_error):
+    def run():
+        try:
+            with chat_once(cfg, messages, True) as resp:
+                for raw in resp:
+                    if not raw.strip():
+                        continue
+                    obj = json.loads(raw)
+                    chunk = obj.get('message', {}).get('content', '')
+                    if chunk:
+                        GLib.idle_add(on_chunk, chunk)
+                    if obj.get('done'):
+                        break
+            GLib.idle_add(on_done)
+        except Exception as exc:  # noqa: BLE001 - shown in the UI
+            GLib.idle_add(on_error, ollama_error(exc))
+    threading.Thread(target=run, daemon=True).start()
+
+
+def headless_ask(text, cfg):
+    complex_task, reason = classify(text)
+    if complex_task:
+        print(escalation_text(reason))
+        return 0
+    try:
+        with chat_once(cfg, [{'role': 'user', 'content': text}], False) as resp:
+            data = json.load(resp)
+        print(data.get('message', {}).get('content', '').strip())
+        return 0
+    except Exception as exc:  # noqa: BLE001
+        print(ollama_error(exc), file=sys.stderr)
+        return 1
+
+
+def unload_model(cfg):
+    """Ask Ollama to drop the model from RAM right now (keep_alive = 0)."""
+    body = json.dumps({'model': cfg['model'], 'keep_alive': 0}).encode()
+    req = urllib.request.Request(cfg['endpoint'].rstrip('/') + '/api/generate', data=body,
+                                 headers={'Content-Type': 'application/json'})
+    try:
+        urllib.request.urlopen(req, timeout=15).read()
+        print('%s unloaded from RAM' % cfg['model'])
+        return 0
+    except Exception as exc:  # noqa: BLE001
+        print(ollama_error(exc), file=sys.stderr)
+        return 1
+
+
+class Ministry(Gtk.Application):
+    def __init__(self):
+        super().__init__(application_id=APP_ID, flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE)
+        self.cfg = load_config()
+        write_default_config(self.cfg)
+        self.messages = []
+        self.log = []          # (role, text) shown in the full window, kept across bar <-> full
+        self.last_user = ''
+        self.busy = False
+        write_state(False)
+        self.answer = ''
+        self.bar = None
+        self._bar_shown_at = 0
+        self.full = None
+        self.bar_entry = None
+        self.bar_answer = None
+        self.bar_scroll = None
+        self.bar_actions = None
+        self.bar_spinner = None
+        self.full_view = None
+        self.full_entry = None
+        self.full_scroll = None
+        self._install_css()
+
+    def do_shutdown(self):
+        write_state(False)
+        Gtk.Application.do_shutdown(self)
+
+    # ---- GTK plumbing ----
+    def _install_css(self):
+        provider = Gtk.CssProvider()
+        provider.load_from_data(CSS)
+        screen = Gdk.Screen.get_default()
+        if screen:
+            Gtk.StyleContext.add_provider_for_screen(screen, provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+
+    def _btn(self, label, cb, cls='minitrue-btn'):
+        b = Gtk.Button(label=label)
+        b.get_style_context().add_class(cls)
+        b.connect('clicked', lambda *_: cb())
+        return b
+
+    def do_command_line(self, command_line):
+        args = command_line.get_arguments()[1:]
+        self.show_window('full' if '--full' in args else 'bar')
+        return 0
+
+    def do_activate(self):
+        if not self.bar and not self.full:
+            self.show_window('bar')
+
+    def show_window(self, mode):
+        if mode == 'full':
+            if not self.full:
+                self._make_full()
+            self.full.present()
+            if self.bar:
+                self.bar.hide()
+        else:
+            if not self.bar:
+                self._make_bar()
+            self._bar_shown_at = time.time()
+            self.bar.present()
+            self.bar_entry.grab_focus()
+            GLib.idle_add(self._place_bar)
+
+    def _transparent(self, win):
+        screen = win.get_screen()
+        visual = screen.get_rgba_visual()
+        if visual:
+            win.set_visual(visual)
+        win.set_app_paintable(True)
+
+    def _place_bar(self):
+        if not self.bar or not self.bar.get_visible():
+            return False
+        display = Gdk.Display.get_default()
+        monitor = display.get_primary_monitor() or display.get_monitor(0)
+        geo = monitor.get_geometry()
+        w, h = self.bar.get_size()
+        self.bar.move(geo.x + max(0, (geo.width - w) // 2), geo.y + 56)
+        return False
+
+    def _make_bar(self):
+        win = Gtk.Window(type=Gtk.WindowType.TOPLEVEL, application=self)
+        win.set_name('ministry-bar')
+        win.set_decorated(False)
+        win.set_resizable(False)
+        win.set_keep_above(True)
+        win.set_skip_taskbar_hint(True)
+        win.set_skip_pager_hint(True)
+        win.set_type_hint(Gdk.WindowTypeHint.DIALOG)
+        self._transparent(win)
+        win.set_default_size(760, -1)
+
+        panel = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        panel.get_style_context().add_class('minitrue-panel')
+        win.add(panel)
+
+        head = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        title = Gtk.Label(label='Ministry of Truth')
+        title.get_style_context().add_class('minitrue-title')
+        model = Gtk.Label(label=self.cfg['model'])
+        model.get_style_context().add_class('minitrue-model')
+        head.pack_start(title, False, False, 0)
+        head.pack_start(model, False, False, 0)
+        head.pack_end(self._btn('×', self._close_bar), False, False, 0)
+        head.pack_end(self._btn('Full', lambda: self.show_window('full')), False, False, 0)
+        panel.pack_start(head, False, False, 0)
+
+        self.bar_entry = Gtk.Entry()
+        self.bar_entry.set_placeholder_text('Tanya minitrue…  (Enter kirim, Esc tutup)')
+        self.bar_entry.get_style_context().add_class('minitrue-entry')
+        self.bar_entry.connect('activate', lambda *_: self._send(self.bar_entry))
+        panel.pack_start(self.bar_entry, False, False, 0)
+
+        self.bar_spinner = Gtk.Spinner()
+        self.bar_spinner.set_no_show_all(True)
+        panel.pack_start(self.bar_spinner, False, False, 0)
+
+        self.bar_answer = Gtk.Label(label='')
+        self.bar_answer.set_line_wrap(True)
+        self.bar_answer.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
+        self.bar_answer.set_xalign(0)
+        self.bar_answer.set_selectable(True)
+        self.bar_answer.set_max_width_chars(90)
+        self.bar_answer.get_style_context().add_class('minitrue-answer')
+        self.bar_scroll = Gtk.ScrolledWindow()
+        self.bar_scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        self.bar_scroll.set_max_content_height(230)
+        self.bar_scroll.set_propagate_natural_height(True)
+        self.bar_scroll.add(self.bar_answer)
+        panel.pack_start(self.bar_scroll, False, False, 0)
+
+        self.bar_actions = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        for label, cb in (('OpenCode', self.open_opencode), ('Claude', self.open_claude),
+                          ('ChatGPT', self.open_chatgpt), ('Copy prompt', self.copy_prompt),
+                          ('New', self.new_chat)):
+            self.bar_actions.pack_start(self._btn(label, cb), False, False, 0)
+        panel.pack_start(self.bar_actions, False, False, 0)
+
+        hint = Gtk.Label(label='Enter kirim  ·  Esc tutup  ·  Ctrl+Enter jendela penuh')
+        hint.get_style_context().add_class('minitrue-hint')
+        panel.pack_start(hint, False, False, 0)
+
+        win.connect('key-press-event', self._on_key)
+        win.connect('focus-out-event', self._on_bar_focus_out)
+        win.connect('destroy', lambda *_: setattr(self, 'bar', None))
+        self.bar = win
+        win.show_all()
+        self.bar_scroll.hide()
+        self.bar_actions.hide()
+        GLib.idle_add(self._place_bar)
+
+    def _on_bar_focus_out(self, win, event):
+        # Spotlight behaviour: clicking elsewhere closes the bar (never while an answer is streaming).
+        if self.busy or not self.bar or not self.bar.get_visible():
+            return False
+        if time.time() - getattr(self, '_bar_shown_at', 0) < 0.35:
+            return False
+        if self.full and self.full.get_visible():
+            return False
+        GLib.timeout_add(120, self._hide_bar_if_unfocused)
+        return False
+
+    def _hide_bar_if_unfocused(self):
+        if not self.bar or not self.bar.get_visible() or self.busy:
+            return False
+        if self.bar.is_active():
+            return False
+        self._close_bar()
+        return False
+
+    def _make_full(self):
+        win = Gtk.Window(type=Gtk.WindowType.TOPLEVEL, application=self)
+        win.set_title('Ministry of Truth')
+        win.set_name('ministry-full')
+        win.set_default_size(860, 640)
+        win.set_icon_name('liquid-glass-eye-symbolic')
+        self._transparent(win)
+        win.connect('destroy', lambda *_: setattr(self, 'full', None))
+
+        panel = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        panel.get_style_context().add_class('minitrue-full')
+        win.add(panel)
+
+        head = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        title = Gtk.Label(label='Ministry of Truth')
+        title.get_style_context().add_class('minitrue-title')
+        model = Gtk.Label(label=self.cfg['model'] + ' · lokal')
+        model.get_style_context().add_class('minitrue-model')
+        head.pack_start(title, False, False, 8)
+        head.pack_start(model, False, False, 0)
+        head.pack_end(self._btn('×', self._close_full), False, False, 8)
+        head.pack_end(self._btn('Bar', lambda: self.show_window('bar')), False, False, 0)
+        head.pack_end(self._btn('New', self.new_chat), False, False, 0)
+        head.pack_end(self._btn('OpenCode', self.open_opencode), False, False, 0)
+        head.pack_end(self._btn('Claude', self.open_claude), False, False, 0)
+        head.pack_end(self._btn('ChatGPT', self.open_chatgpt), False, False, 0)
+        panel.pack_start(head, False, False, 8)
+
+        self.full_view = Gtk.TextView()
+        self.full_view.set_editable(False)
+        self.full_view.set_cursor_visible(False)
+        self.full_view.set_wrap_mode(Gtk.WrapMode.WORD_CHAR)
+        self.full_view.set_left_margin(16)
+        self.full_view.set_right_margin(16)
+        self.full_view.set_top_margin(12)
+        self.full_view.set_bottom_margin(12)
+        self.full_view.get_style_context().add_class('minitrue-text')
+        self.full_scroll = Gtk.ScrolledWindow()
+        self.full_scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        self.full_scroll.add(self.full_view)
+        panel.pack_start(self.full_scroll, True, True, 0)
+
+        self.full_entry = Gtk.Entry()
+        self.full_entry.set_placeholder_text('Tanya minitrue…  (Enter kirim)')
+        self.full_entry.get_style_context().add_class('minitrue-entry')
+        self.full_entry.connect('activate', lambda *_: self._send(self.full_entry))
+        panel.pack_start(self.full_entry, False, False, 8)
+
+        buf = self.full_view.get_buffer()
+        buf.create_tag('user', weight=Pango.Weight.BOLD, foreground='#7ab8ff')
+        buf.create_tag('assistant', foreground='#e8e8ed')
+        self._render_log()
+
+        self.full = win
+        win.show_all()
+        self.full_entry.grab_focus()
+
+    def _render_log(self):
+        if not self.full_view:
+            return
+        buf = self.full_view.get_buffer()
+        buf.set_text('')
+        for role, text in self.log:
+            if buf.get_char_count():
+                buf.insert(buf.get_end_iter(), '\n\n')
+            buf.insert_with_tags_by_name(buf.get_end_iter(), 'You\n' if role == 'user' else 'minitrue\n', 'user')
+            buf.insert(buf.get_end_iter(), text.replace('**', '') + '\n')
+        GLib.idle_add(self._scroll_full)
+
+    def _on_key(self, win, event):
+        key = event.keyval
+        if key == Gdk.KEY_Escape:
+            self._close_bar()
+            return True
+        if key in (Gdk.KEY_Return, Gdk.KEY_KP_Enter) and (event.state & Gdk.ModifierType.CONTROL_MASK):
+            self.show_window('full')
+            return True
+        return False
+
+    def _close_bar(self):
+        if self.bar:
+            self.bar.hide()
+        if not self.full or not self.full.get_visible():
+            self.quit()
+
+    def _close_full(self):
+        if self.full:
+            self.full.hide()
+        if not self.bar or not self.bar.get_visible():
+            self.quit()
+
+    # ---- conversation ----
+    def _append_full(self, text, tag=None):
+        if not self.full_view:
+            return
+        buf = self.full_view.get_buffer()
+        buf.place_cursor(buf.get_end_iter())
+        if tag:
+            buf.insert_with_tags_by_name(buf.get_end_iter(), text, tag)
+        else:
+            buf.insert(buf.get_end_iter(), text)
+        GLib.idle_add(self._scroll_full)
+
+    def _scroll_full(self):
+        if not self.full_scroll:
+            return False
+        adj = self.full_scroll.get_vadjustment()
+        adj.set_value(adj.get_upper() - adj.get_page_size())
+        return False
+
+    def _set_answer(self, text):
+        self.answer = text
+        shown = text.replace('**', '')   # the bar label has no markdown renderer
+        if self.bar_answer:
+            self.bar_answer.set_text(shown)
+            if text:
+                self.bar_scroll.show()
+                GLib.idle_add(self._scroll_bar)
+            else:
+                self.bar_scroll.hide()
+        if self.full_view:
+            buf = self.full_view.get_buffer()
+            buf.place_cursor(buf.get_end_iter())
+            buf.insert(buf.get_end_iter(), text[len(getattr(self, '_shown', '')):])
+            self._shown = text
+            GLib.idle_add(self._scroll_full)
+
+    def _scroll_bar(self):
+        if self.bar_scroll:
+            adj = self.bar_scroll.get_vadjustment()
+            adj.set_value(adj.get_upper() - adj.get_page_size())
+        return False
+
+    def _set_busy(self, busy):
+        self.busy = busy
+        write_state(busy)
+        if self.bar_spinner:
+            if busy:
+                self.bar_spinner.show()
+                self.bar_spinner.start()
+            else:
+                self.bar_spinner.stop()
+                self.bar_spinner.hide()
+
+    def _show_actions(self, show=True):
+        if self.bar_actions:
+            if show:
+                self.bar_actions.show_all()
+            else:
+                self.bar_actions.hide()
+
+    def _send(self, entry):
+        text = entry.get_text().strip()
+        if not text or self.busy:
+            return
+        entry.set_text('')
+        self.last_user = text
+        self.log.append(('user', text))
+        self.answer = ''
+        self._shown = ''
+        self._show_actions(False)
+        if self.bar_scroll:
+            self.bar_scroll.hide()
+        if self.bar_answer:
+            self.bar_answer.set_text('')
+        if self.full_view:
+            buf = self.full_view.get_buffer()
+            if not buf.get_tag_table().lookup('user'):
+                buf.create_tag('user', weight=Pango.Weight.BOLD, foreground='#7ab8ff')
+            if not buf.get_tag_table().lookup('assistant'):
+                buf.create_tag('assistant', foreground='#e8e8ed')
+            if buf.get_char_count():
+                buf.insert(buf.get_end_iter(), '\n\n')
+            buf.insert_with_tags_by_name(buf.get_end_iter(), 'You\n', 'user')
+            buf.insert(buf.get_end_iter(), text + '\n\n')
+            buf.insert_with_tags_by_name(buf.get_end_iter(), 'minitrue\n', 'user')
+            GLib.idle_add(self._scroll_full)
+
+        complex_task, reason = classify(text)
+        if complex_task:
+            msg = escalation_text(reason)
+            self.log.append(('assistant', msg))
+            self._append_full(msg, 'assistant')
+            self._set_answer(msg)
+            self._show_actions(True)
+            self.copy_prompt(silent=True)
+            return
+
+        self.messages.append({'role': 'user', 'content': text})
+        self._set_busy(True)
+
+        def chunk(c):
+            self._set_answer(self.answer + c)
+
+        def done():
+            self._set_busy(False)
+            if not self.answer.strip():
+                self._set_answer('(model tidak mengembalikan teks)')
+                self.log.append(('assistant', '(model tidak mengembalikan teks)'))
+            else:
+                self.messages.append({'role': 'assistant', 'content': self.answer})
+                self.log.append(('assistant', self.answer))
+            self._show_actions(True)
+            self._append_full('\n')
+
+        def error(msg):
+            self._set_busy(False)
+            self._set_answer(msg)
+            self.log.append(('assistant', msg))
+            self._append_full('\n')
+            self._show_actions(True)
+
+        ask_stream(self.cfg, self.messages, chunk, done, error)
+
+    def new_chat(self):
+        self.messages = []
+        self.log = []
+        self.last_user = ''
+        self.answer = ''
+        self._shown = ''
+        if self.bar_answer:
+            self.bar_answer.set_text('')
+        if self.bar_scroll:
+            self.bar_scroll.hide()
+        self._show_actions(False)
+        if self.full_view:
+            self.full_view.get_buffer().set_text('')
+
+    # ---- external harnesses ----
+    def copy_prompt(self, silent=False):
+        if not self.last_user:
+            return
+        cb = Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD)
+        cb.set_text(self.last_user, -1)
+        cb.store()
+        if not silent and self.bar_answer and not self.busy:
+            self.bar_answer.set_text('Prompt dicopy. Tempel di OpenCode/Claude/ChatGPT.')
+
+    def open_opencode(self):
+        self.copy_prompt(silent=True)
+        appimage = os.path.join(HOME, '.local/opt/opencode-desktop/OpenCode.AppImage')
+        try:
+            if shutil.which('gtk-launch') and os.path.exists(os.path.join(
+                    HOME, '.local/share/applications/ai.opencode.desktop.desktop')):
+                subprocess.Popen(['gtk-launch', 'ai.opencode.desktop'])
+            elif os.path.exists(appimage):
+                subprocess.Popen([appimage])
+            else:
+                subprocess.Popen(['gnome-terminal', '--', 'opencode'])
+        except Exception:
+            pass
+
+    def open_claude(self):
+        self.copy_prompt(silent=True)
+        try:
+            if shutil.which('claude-desktop'):
+                subprocess.Popen(['claude-desktop'])
+            else:
+                subprocess.Popen(['xdg-open', 'https://claude.ai/new'])
+        except Exception:
+            pass
+
+    def open_chatgpt(self):
+        self.copy_prompt(silent=True)
+        try:
+            subprocess.Popen(['xdg-open', 'https://chatgpt.com/'])
+        except Exception:
+            pass
+
+
+def main():
+    parser = argparse.ArgumentParser(add_help=True)
+    parser.add_argument('--bar', action='store_true', help='show the compact keyboard bar (default)')
+    parser.add_argument('--full', action='store_true', help='show the full conversation window')
+    parser.add_argument('--ask', metavar='TEXT', help='ask once, print the answer and exit')
+    parser.add_argument('--classify', metavar='TEXT', help='print whether a request would be escalated')
+    parser.add_argument('--unload', action='store_true', help='unload the model from RAM now')
+    args = parser.parse_args()
+    cfg = load_config()
+    write_default_config(cfg)
+
+    if args.unload:
+        return unload_model(cfg)
+    if args.classify is not None:
+        complex_task, reason = classify(args.classify)
+        print(('complex: ' + reason) if complex_task else 'simple')
+        return 0
+    if args.ask is not None:
+        return headless_ask(args.ask, cfg)
+
+    app = Ministry()
+    return app.run([sys.argv[0], '--full' if args.full else '--bar'])
+
+
+if __name__ == '__main__':
+    sys.exit(main())

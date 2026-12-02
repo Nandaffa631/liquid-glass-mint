@@ -14,7 +14,15 @@
   html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 14px 'Inter', sans-serif; user-select: none; overflow: hidden; }
   .app { display: flex; height: 100%; }
   .side { width: 220px; flex: none; padding: 18px 16px; box-sizing: border-box; display: flex; flex-direction: column; gap: 10px;
-          border-right: 1px solid var(--line); }
+          border-right: 1px solid var(--line); overflow: hidden; }
+  /* Only the controls scroll; Save/Close stay pinned at the bottom. */
+  .side-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 10px;
+                 padding-right: 4px; scrollbar-width: thin; scrollbar-color: rgba(127,127,127,0.45) transparent; }
+  .side-scroll > * { flex-shrink: 0; }
+  .side-scroll::-webkit-scrollbar { width: 8px; }
+  .side-scroll::-webkit-scrollbar-thumb { background: rgba(127,127,127,0.35); border-radius: 99px; }
+  .side-scroll::-webkit-scrollbar-track { background: transparent; }
+  .side-foot { flex: none; display: flex; flex-direction: column; gap: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
   .side h2 { margin: 2px 0 6px; font: 700 20px 'Inter Display', 'Inter', sans-serif; }
   .side h3 { margin: 12px 0 2px; font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--dim); }
   button { font: 600 13px 'Inter', sans-serif; color: var(--text); background: var(--panel); border: 1px solid var(--line);
@@ -50,6 +58,7 @@
 <body>
 <div class="app">
   <div class="side">
+    <div class="side-scroll">
     <h2>Widgets</h2>
     <div class="note">Drag widgets on the screen preview. They snap to a small grid and stay clear of the edges.</div>
     <h3>Add</h3>
@@ -57,6 +66,7 @@
     <button data-add="calendar">＋ Calendar</button>
     <button data-add="system">＋ System</button>
     <button data-add="music">＋ Now Playing</button>
+    <button data-add="ai">＋ Ministry of Truth</button>
     <button data-add="localsend">＋ LocalSend</button>
     <h3>Arrange</h3>
     <button data-arrange="right">Right column</button>
@@ -64,16 +74,18 @@
     <button data-arrange="grid">Two columns (right)</button>
     <h3>Selected</h3>
     <button id="remove" class="danger" disabled>Remove widget</button>
-    <div class="grow"></div>
-    <button id="save" class="primary">Save</button>
-    <button id="close" style="text-align:center">Close</button>
+    </div>
+    <div class="side-foot">
+      <button id="save" class="primary">Save</button>
+      <button id="close" style="text-align:center">Close</button>
+    </div>
   </div>
   <div class="stage-wrap"><div id="screen"></div></div>
 </div>
 <div class="toast" id="toast"></div>
 <script>
-const DEFAULT_SIZE = {clock: [302, 107], calendar: [302, 196], system: [302, 226], music: [302, 140], localsend: [302, 100]};
-const NAMES = {clock: 'Clock', calendar: 'Calendar', system: 'System', music: 'Now Playing', localsend: 'LocalSend'};
+const DEFAULT_SIZE = {clock: [302, 107], calendar: [302, 196], system: [302, 226], music: [302, 140], ai: [302, 100], localsend: [302, 100]};
+const NAMES = {clock: 'Clock', calendar: 'Calendar', system: 'System', music: 'Now Playing', ai: 'Ministry of Truth', localsend: 'LocalSend'};
 const GRID = 8, MARGIN = 16, GAP = 14;
 let S = {w: 1366, h: 768, top: 40, dock: [383, 700, 600, 68]};   // screen, top-bar reserve, dock box
 let items = [];          // {key, id|null, kind, x, y, w, h}
@@ -96,6 +108,7 @@ function mock(kind) {
   if (kind === 'calendar') return '<b style="color:#ff6b60">November</b><div style="opacity:.75;margin-top:4px;line-height:1.5">1 2 3 4 5 6 7<br>8 9 10 11 12 13 14<br>15 16 17 18 19 20 21<br>22 23 24 25 26 27 28</div>';
   if (kind === 'system') return '<b>System</b><div class="bars"><i style="--v:20%;--c:#0a84ff"></i><i style="--v:40%;--c:#30d158"></i><i style="--v:45%;--c:#ff9f0a"></i><i style="--v:45%;--c:#ff375f"></i><i style="--v:60%;--c:#bf5af2"></i></div>';
   if (kind === 'localsend') return '<div style="display:flex;gap:8px;align-items:center"><span style="width:26px;height:26px;border-radius:7px;background:#f2f2f2;flex:none;display:grid;place-items:center"><span style="width:14px;height:14px;border-radius:50%;background:#1e7f74;outline:2px dashed #1e7f74;outline-offset:2px"></span></span><span><b>LocalSend</b><span style="font-weight:700">Drop files to send</span></span></div>';
+  if (kind === 'ai') return '<div style="display:flex;gap:8px;align-items:center"><span style="width:26px;height:26px;border-radius:7px;background:#f2f2f2;flex:none;display:grid;place-items:center;font-weight:700;font-size:9px;color:#1e7f74">MT</span><span><b>Ministry of Truth</b><span style="font-weight:700">minitrue</span><br><span style="opacity:.7">Click to ask</span></span></div>';
   return '<b>Now playing</b><div style="display:flex;gap:6px;margin-top:5px"><span style="width:28px;height:28px;border-radius:6px;background:linear-gradient(135deg,#5e5ce6,#ff375f)"></span><span style="opacity:.8">Song title<br>Artist</span></div>';
 }
 
@@ -145,7 +158,7 @@ function freeSpot(w, h) {
 }
 
 function arrange(how) {
-  const order = ['clock', 'calendar', 'system', 'music', 'localsend'];
+  const order = ['clock', 'calendar', 'system', 'music', 'ai', 'localsend'];
   const list = [...items].sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind));
   if (how === 'grid') {
     let col = [S.w - 302 - 24, S.w - 2 * 302 - 24 - GAP], ys = [S.top + 8, S.top + 8];

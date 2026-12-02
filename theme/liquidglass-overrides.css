@@ -51,9 +51,9 @@
 .popup-menu,
 .popup-combo-menu {
   border-image: none;
-  background-color: rgba(22, 22, 26, 0.58);
+  background-color: rgba(22, 22, 26, 0.42);
   border: 1px solid rgba(255, 255, 255, 0.20);
-  border-radius: 18px;
+  border-radius: 22px;
   /* no CSS shadow: St blurs box-shadows on the CPU and redoes it on every size change, which made
      resizing the main menu drop to ~4 fps (stage 17). The light rim defines the edge instead. */
   box-shadow: none;
@@ -72,11 +72,13 @@
   border-radius: 22px;
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.30);
 }
-.tooltip {
-  background-color: rgba(22, 22, 26, 0.62);
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  border-radius: 10px;
-  padding: 4px 10px;
+/* Tooltips use the same glass as notifications: translucent, light rim, capsule corners. */
+#Tooltip {
+  background-color: rgba(22, 22, 26, 0.45);
+  border: 1px solid rgba(255, 255, 255, 0.20);
+  border-radius: 22px;
+  padding: 6px 14px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.30);
 }
 
 /* ===== Classes used by our own extensions/applets (stage 20) =====

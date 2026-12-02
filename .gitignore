@@ -22,3 +22,17 @@ __pycache__/
 .ripgreprc
 .gitconfig
 .gitmodules
+
+# caches / logs / tmp / test output
+*.log
+*.tmp
+*.pyc
+__pycache__/
+.pytest_cache/
+.cache/
+tmp/
+.tmp/
+logs/
+log/
+test-output/
+.test-output/

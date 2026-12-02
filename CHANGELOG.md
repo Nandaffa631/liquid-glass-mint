@@ -910,6 +910,41 @@ Checked (`reports/test-stage30-31b.txt`): every new key is registered in Cinnamo
 
 Rollback: `bash scripts/stage31-windows-keys.sh --rollback backup/stage31-20261128-214216`.
 
+## Stage 41: angry eye, glass tooltip, glass menu, scrollable widgets editor (2026-12-02), user request
+
+User: make the eye transition smoother, make it look like Bill Cipher when enraged, use the same liquid glass as notifications for the hover tooltip and the main menu, and make the widgets editor scroll.
+
+### Big Brother Eye 1.1 (`extensions/big-brother-eye@liquid-glass/`)
+
+| Change | Rollback |
+|---|---|
+| One time-based `glare` scalar (0→1) now drives lid, brow tilt, red tint, halo and pupil together: 180 ms smoothstep attack, hold while the menu is open, 300 ms release after it closes. A plain click holds ~300 ms. No single-frame jumps; the old code jumped to full glare on `open-state-changed` | `git checkout -- extensions/big-brother-eye@liquid-glass/extension.js`, sync to `~/.local/share/cinnamon/extensions/big-brother-eye@liquid-glass/`, restart Cinnamon |
+| Bill Cipher enraged look: red-hot sclera/halo, deep-red iris, black vertical slit pupil, heavy red brow and a tilted, narrowed lid. Works on dark and light panels | same |
+| Coming back from the idle surveillance sweep now blinks once first (`resumeLook`), holding the pupil still until the blink ends, so it no longer spins to the pointer. Edge-triggered: a moving pointer causes one blink, not a storm | same |
+| Click still returns `false`, so the menu opens normally; the glare stays for the whole time the menu is open | same |
+| Tooltip: fixed the theme selector (`.tooltip` never matched the actor; Cinnamon names it `#Tooltip`), styled it as the notification capsule (same tint, rim, 22 px radius, shadow) and added a pop-in/out animation. With BlurCinnamon's tooltip blur on, the backdrop and label fade together; without it, the whole capsule fades/scales/slides | same + theme rollback below |
+
+Probe: `global.__lgEyeProbe()` → `px py open base pupil tilt glare hover angry sweep resume menu`; `global.__lgEyeAngry()`, `global.__lgEyeIdle(ms)` for tests.
+Measured attack: glare `0 → .02 → .09 → .19 → .31 → .45 → .59 → .73 → .84 → .94 → .99 → 1.00` over ~180 ms (max 0.14 per 17 ms); release ~300 ms, max step 0.09 per 20 ms. Menu stayed open 1.8 s with `open=0.26 glare=1.00 pupil=0.95` and then relaxed.
+
+### Glass menu and tooltip (BlurCinnamon + theme)
+
+| Change | Rollback |
+|---|---|
+| Popup menus: `enable-popup-override` on, Liquid Glass dynamic (blur type 10), tint 30 %, blend `rgb(18,18,24)`, blur intensity 20, radius 22 to match notifications | Old settings + theme in `backup/menu-glass-20261202-000907/`; copy `BlurCinnamon.json` back, restart Cinnamon |
+| Tooltips: `enable-tooltips-override` on, **Liquid Glass static (9)**, tint 34 %, blend `rgb(18,18,24)`, intensity 10; only the eye tooltip animates because the patch is attached to that instance. Dynamic Liquid Glass (10) was tried first but left its 323x107 blur-sampling margin visible as a large bar around the 229x31 capsule; the static variant clips exactly to the capsule | same |
+| `theme/liquidglass-overrides.css` + `-light.css`: `.tooltip` → `#Tooltip`; menu background 0.42 alpha, radius 22 | same |
+
+### Widgets editor (`apps/glass-widgets-editor/`, installed `~/.local/bin/glass-widgets-editor` + `~/.local/share/glass-widgets/editor.html`)
+
+| Change | Rollback |
+|---|---|
+| The sidebar content scrolls (wheel/trackpad); Save and Close are pinned in a footer, so no control can be off-screen. Window default 1180×640 instead of 1180×700 so it fits a 768 px-tall screen with the top panel | `git checkout -- apps/glass-widgets-editor/`; copy `editor.html` to `~/.local/share/glass-widgets/`; restore the installed script |
+
+### RAM note
+
+The 500–600 MB jump is OmniRoute's full dashboard, not LocalSend: `omniroute` PSS ≈ 558 MB (main 84 + esbuild 13 + server 461), while the LocalSend helper is ≈ 16 MB. A `serve --headless` drop-in was tried; the real service still used ≈ 488 MB, so it was reverted. No RAM setting is left changed.
+
 ### Restore commands for the Stage 0 backup
 
 ```bash
@@ -920,3 +955,21 @@ rsync -a "$B/local-share-cinnamon/" ~/.local/share/cinnamon/   # restore extensi
 rsync -a "$B/config-cinnamon/" ~/.config/cinnamon/             # restore extension settings
 cinnamon --replace &                                   # or press Ctrl+Alt+Esc
 ```
+
+## Stage 42: Ministry of Truth (minitrue), an on-demand local assistant (2026-12-02), user request
+
+A small custom harness around Ollama: a keyboard bar for quick questions, a full window for longer chats, and a hand-off to OpenCode / Claude / ChatGPT when the request is real software work. The GUI is never started at login. The app is **Ministry of Truth**; the assistant/model is **minitrue**. The first draft was called "Glass AI" and was renamed at the user's request.
+
+| Change | Rollback |
+|---|---|
+| New `apps/ministry-of-truth/ministry-of-truth` (GTK3, no extra runtime): `--bar` top-centre Spotlight bar, `--full` conversation window, `--ask "…"` one-shot, `--classify "…"`, `--unload`. Answers stream from Ollama; `Esc` closes, `Ctrl+Enter` opens the full window, clicking elsewhere closes the bar. The bar and the full window share one conversation, so escalating in the bar and pressing **Full** keeps the text | `rm ~/.local/bin/ministry-of-truth ~/.local/share/applications/org.liquidglass.MinistryOfTruth.desktop`; remove the widget; delete the Super+G shortcut |
+| Model: Ollama alias `minitrue` = `FROM qwen3.5:4b`. It shares the existing blobs (no second 3 GB on disk) but gives the assistant its own name in `ollama list` / `ollama ps` and in the UI | `ollama rm minitrue` |
+| Escalation: before touching the model, a conservative regex classifier looks for "buatkan project / aplikasi / game / website / repo", "refactor / debug repo", "deploy / docker / …". Those requests are not sent to the 4B model: the bar explains why, offers **OpenCode / Claude / ChatGPT / Copy prompt**, and copies the prompt. Knowledge questions, explanations and small snippets stay local (`Apa itu RAM?` and `Buatkan fungsi Python untuk membalik string` are simple; `Buatkan project aplikasi kasir lengkap…` and `Tolong debug repo Python saya…` are escalated) | same |
+| `keep_alive` 3 minutes (`~/.config/ministry-of-truth/config.json`): after the last question Ollama drops the 3.1 GB model from RAM. `ministry-of-truth --unload` frees it immediately. The Ollama service itself stays enabled (a few MB) so the first question needs no `sudo`; the model is **not** loaded at boot | edit the config, or `ministry-of-truth --unload` |
+| New **Ministry of Truth** widget in Glass Widgets (`kind: ai`): the drawn minitrue eye from the user's sketch (lens outline, three-spike crown, two horn lashes at each corner), "MINISTRY OF TRUTH", "minitrue", "Click to ask · local"; a click starts the bar. Added to the editor as **+ Ministry of Truth**. Instance 7 placed at 16,448 | remove the widget in the editor; `git checkout -- desklets/glass-widgets@liquid-glass/` |
+| Ministry eye animation (user sketch, right page): the eye tracks the pointer, blinks (60% chance per scheduled blink), squints on hover and does the slow surveillance sweep; the spiked crown drops with the upper lid on every blink/squint (the eyebrow follows the eye, as in the sketch) and floats up for the happy face. While an answer streams it turns **pink** and closes into the sketch's happy squint with a visible shake; the app writes `~/.cache/ministry-of-truth/state.json` (`pid`, `busy`) on every send/stream end, and the widget ignores a stale file whose pid is gone. The crown/horns breathe slightly. | `git checkout -- desklets/glass-widgets@liquid-glass/desklet.js`; `rm ~/.cache/ministry-of-truth/state.json` |
+| Menu eye "Game detected" (user sketch, left page): while GameMode's `~/.local/state/glass-profile/saved` exists, the panel eye becomes bored and half-lidded (`LAZY_OPEN` 0.52), blinks more often with a slower tired blink, and looks left and right once every 30 s. It returns to the watching eye when the menu opens or when the pointer really travels (net > 170 px in 1.3 s; jitter does not count), with a wake-up blink. Probe: `global.__lgEyeGaming(true/false)`, `global.__lgEyeLazyLook(ms)`. | `git checkout -- extensions/big-brother-eye@liquid-glass/extension.js` |
+| `.desktop` launcher `org.liquidglass.MinistryOfTruth` (bar; actions: full window, unload model) and **Super+G** as a Cinnamon custom keybinding (`custom0`, existing shortcuts preserved). The keybinding is only a shortcut, not an autostart | `gsettings set org.cinnamon.desktop.keybindings custom-list "[]"`; `rm ~/.local/share/applications/org.liquidglass.MinistryOfTruth.desktop` |
+| Installer `scripts/stage42-ministry-of-truth.sh` copies the app, launcher, widget and editor HTML, migrates `~/.config/glass-ai` to `~/.config/ministry-of-truth`, creates the `minitrue` alias, updates the Super+G command, then restarts Cinnamon. Installed copies: `~/.local/bin/ministry-of-truth`, `~/.local/share/applications/org.liquidglass.MinistryOfTruth.desktop`, `~/.local/share/cinnamon/desklets/glass-widgets@liquid-glass/` (metadata 1.3), `~/.local/share/cinnamon/extensions/big-brother-eye@liquid-glass/` (metadata 1.2), `~/.local/share/glass-widgets/editor.html` | run the rollback commands in the rows above |
+
+Probe: `ministry-of-truth --classify "…"` prints `simple` or `complex: <reason>`; `ollama ps` lists `minitrue` only while it is loaded; the widget eye reads `~/.cache/ministry-of-truth/state.json`; the panel eye exposes `global.__lgEyeProbe()` plus `__lgEyeGaming` / `__lgEyeLazyLook`. Tested: the widget click and Super+G open the bar, Esc closes it, clicking another window closes it, the model answered in ~2.5 s and the card showed the pink happy face while streaming, the escalation path copied the prompt to the clipboard, Full kept the bar conversation, `ministry-of-truth --unload` left `ollama ps` empty, the bored eye appeared from a real `glass-profile` state file and woke on a 1.3 s pointer sweep, and the angry glare still holds while the menu is open.

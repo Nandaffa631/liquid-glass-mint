@@ -1,10 +1,13 @@
 {
     "uuid": "glass-widgets@liquid-glass",
     "name": "Glass Widgets",
-    "description": "Light desktop widgets in the Liquid Glass style: clock, calendar, system (CPU, RAM, temperatures) and now playing with controls. Runs inside Cinnamon: no extra process. Written for this machine by liquid-glass-project.",
-    "version": "1.1",
+    "description": "Light desktop widgets in the Liquid Glass style: clock, calendar, system (CPU, RAM, temperatures), now playing with controls, LocalSend and Ministry of Truth (a local minitrue assistant started only when clicked). The Ministry card has a living minitrue eye from the user's sketch: spiked crown, corner horns, tracking, blinking and a pink happy squint with a visible shake while an answer streams. Runs inside Cinnamon: no extra process. Written for this machine by liquid-glass-project.",
+    "version": "1.3",
     "max-instances": "8",
     "prevent-decorations": true,
-    "cinnamon-version": ["6.4", "6.6"],
+    "cinnamon-version": [
+        "6.4",
+        "6.6"
+    ],
     "author": "liquid-glass-project"
 }
