@@ -53,6 +53,9 @@ function findHwmon(name) {
 // and a 60% chance of blinking instead of a blink every time.
 const MT_STATE = GLib.get_user_cache_dir() + '/ministry-of-truth/state.json';
 
+const BLINK_CHANCE = 0.69;          // minitru blink chance per scheduled check (was 0.60)
+const BLINK_MIN_MS = 1800;          // minitru scheduled-blink interval (faster than the menu eye)
+const BLINK_MAX_MS = 4200;
 function eyeNow() { return GLib.get_monotonic_time() / 1000; }
 function eyeRnd(a, b) { return a + Math.random() * (b - a); }
 function eyeClamp01(x) { return x < 0 ? 0 : x > 1 ? 1 : x; }
@@ -331,7 +334,7 @@ class GlassWidgets extends Desklet.Desklet {
         this.eyeArea = area;
         this.eyeState = {
             open: 1, px: 0, py: 0, hover: 0,
-            nextBlink: eyeNow() + eyeRnd(2200, 5200), blinkT0: 0,
+            nextBlink: eyeNow() + eyeRnd(BLINK_MIN_MS, BLINK_MAX_MS), blinkT0: 0,
             glare: 0, glareFrom: 0, glareTo: 0, glareT0: 0, glareDur: 1, glareReleaseAt: 0,
             happy: 0, happyTarget: 0, happyUntil: 0, busy: false,
             shakeX: 0, shakeY: 0, shakeR: 0,
@@ -366,7 +369,7 @@ class GlassWidgets extends Desklet.Desklet {
         st.glareTo = to;
         st.glareT0 = eyeNow();
         st.glareDur = Math.max(1, ms);
-        if (to > 0.5) st.nextBlink = eyeNow() + 6000;
+        if (to > 0.5) st.nextBlink = eyeNow() + BLINK_MAX_MS;
     }
 
     tickEye() {
@@ -398,7 +401,7 @@ class GlassWidgets extends Desklet.Desklet {
 
             // 60% chance of blinking: the sketch's rule, so it sometimes skips a scheduled blink.
             if (st.happy < 0.5 && !st.blinkT0 && t >= st.nextBlink) {
-                if (Math.random() < 0.6) st.blinkT0 = t;
+                if (Math.random() < BLINK_CHANCE) st.blinkT0 = t;
                 else st.nextBlink = t + eyeRnd(900, 2200);
             }
             let blink = st.blinkT0 ? eyeBlink(t - st.blinkT0, 0) : 1;
