@@ -34,6 +34,33 @@ function readText(path) {
     }
 }
 
+// ---- local eye geometry (pure Cairo; safe fallback keeps the old drawEye) ----
+// Cinnamon local-file import: add THIS desklet's own directory to the module search path,
+// then `imports` the pure module. Keyframes JSON is read with GLib + JSON.parse (no Cinnamon
+// dependency inside eye-geometry.js). See `_eyeGeom()`.
+let _eyeGeom = undefined;     // cached module or null
+let _eyeKF = undefined;       // cached keyframes or null
+let _eyeGeomLogged = false;
+const EYE_DIR = GLib.get_home_dir() + '/.local/share/cinnamon/desklets/glass-widgets@liquid-glass';
+function _eyeGeomLoad(dir) {
+    if (_eyeGeom !== undefined) return _eyeGeom;
+    try {
+        let base = dir || EYE_DIR;
+        // exact local-import lines (Cinnamon `imports`):
+        imports.searchPath.push(base);                                 // add desklet dir to module search path
+        _eyeGeom = imports['eye-geometry'] || imports.eyeGeometry;     // `imports` the pure module `eye-geometry.js`
+        // fall back to the repo copy if not installed
+        if (!_eyeGeom) { imports.searchPath.push(base); _eyeGeom = imports['eye-geometry']; }
+    } catch (e) { _eyeGeom = null; _eyeLogOnce(e); }
+    if (_eyeKF === undefined) {
+        _eyeKF = null;
+        let raw = readText((dir || EYE_DIR) + '/eye-keyframes.json') || readText(EYE_DIR + '/eye-keyframes.json');
+        if (raw) { try { _eyeKF = JSON.parse(raw); } catch (e) { _eyeLogOnce(e); _eyeKF = null; } }
+    }
+    return _eyeGeom;
+}
+function _eyeLogOnce(e) { if (!_eyeGeomLogged) { _eyeGeomLogged = true; try { global.logError('minitru eye-geometry: ' + e); } catch (_) {} } }
+
 function findHwmon(name) {
     // /sys/class/hwmon/hwmonN/name == name  ->  that directory
     for (let i = 0; i < 16; i++) {
@@ -459,7 +486,48 @@ class GlassWidgets extends Desklet.Desklet {
         return GLib.SOURCE_CONTINUE;
     }
 
+    // NEW geometry: pure-Cairo drawMinitruEye; falls back to drawEyeLegacy on ANY error.
     drawEye(a) {
+        let st = this.eyeState;
+        try {
+            let G = _eyeGeomLoad(this.metadata ? this.metadata.path : null);
+            let kf = _eyeKF && _eyeKF.minitru ? _eyeKF.minitru : null;
+            if (!G || !kf || typeof G.drawMinitruEye !== 'function' || !kf.frames || !kf.frames.length)
+                return this.drawEyeLegacy(a);
+            let cr = a.get_context(); let [w, h] = a.get_surface_size();
+            let vw = kf.viewBox ? kf.viewBox[2] : 120, vh = kf.viewBox ? kf.viewBox[3] : 50;
+            let scale = Math.min(w / vw, h / vh); if (!(scale > 0)) scale = 1;
+            let happy = st ? G.clamp01(st.happy || 0) : 0;
+            let open = st ? G.clamp01(st.open == null ? 1 : st.open) : 1;
+            // base keyframe = smooth blend normal -> happy1..4 by `happy`; tracking kept
+            let base = G.minitruHappyFrame(kf.frames, happy);
+            // BLINK: eyelid close factor `open` (0..1). Keep it out of ornaments; squash lids.
+            let frame = { name: base.name, xs: base.xs, sharp: base.sharp || [], params: base.params,
+                          fill: base.fill, strokeColor: base.strokeColor, stroke: base.stroke,
+                          upper: base.upper.slice(), lower: base.lower.slice(), pupil: base.pupil };
+            // apply blink eyelid close: lower lid rises / upper dips by (1-open)
+            let close = (1 - open) * 8 * (happy > 0.5 ? 0 : 1);
+            for (let i = 0; i < frame.lower.length; i++) frame.lower[i] = frame.lower[i] - close;
+            // happy keyframes already handle pink/arch; keep tracking on pupil
+            if (frame.pupil) frame.pupil = { x: frame.pupil.x, y: frame.pupil.y + (1 - open) * 4, r: frame.pupil.r };
+            let cx = (vw * scale) / 2, cy = (vh * scale) / 2;
+            cr.save();
+            // SHAKE offset: translate before drawing (only while happy/answering); tracking stays pupil-only
+            if (st && happy > 0.001) { cr.translate(st.shakeX || 0, st.shakeY || 0); cr.translate(cx, cy); cr.rotate(st.shakeR || 0); cr.translate(-cx, -cy); }
+            // TRACKING: move only the pupil, not the whole eye
+            G.drawMinitruEye(cr, frame, { scaleX: scale, scaleY: scale,
+                                          ox: (w - vw * scale) / 2, oy: (h - vh * scale) / 2,
+                                          pupilDx: st ? (st.px || 0) : 0, pupilDy: st ? (st.py || 0) : 0,
+                                          drawPupil: !(st && happy > 0.5 && open < 0.14) });
+            cr.restore();
+            if (cr.$dispose) cr.$dispose();
+        } catch (e) {
+            _eyeLogOnce(e);
+            try { return this.drawEyeLegacy(a); } catch (_) {}
+        }
+    }
+
+    drawEyeLegacy(a) {
         let st = this.eyeState;
         if (!st) return;
         let cr = a.get_context();

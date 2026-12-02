@@ -988,3 +988,8 @@ Probe: `ministry-of-truth --classify "…"` prints `simple` or `complex: <reason
   - **Rollback:** `git checkout -- apps/ministry-of-truth/ministry-of-truth`; reinstall previous `~/.local/bin/ministry-of-truth`; `scripts/stage42-ministry-of-truth.sh`.
 - **Blink constants (already in working tree)** `desklets/glass-widgets@liquid-glass/desklet.js`: `BLINK_CHANCE=0.69`,`BLINK_MIN_MS=1800`,`BLINK_MAX_MS=4200` at top.
   - **Rollback:** `git checkout -- desklets/glass-widgets@liquid-glass/desklet.js`.
+
+## Round A wiring: minitru eye uses eye-geometry.js (local; rollback)
+
+- `desklets/glass-widgets@liquid-glass/desklet.js`: imports local pure-Cairo `eye-geometry.js` (`imports.searchPath.push(base); imports['eye-geometry']`, keyframes read via `GLib.file_get_contents`+`JSON.parse` from `eye-keyframes.json`); `drawEye` now calls `drawMinitruEye` (Catmull-Rom lids, generated lashes/spikes/horns, normal->happy1-4 keyframes, 60fps ease-in-out, 120x50->widget scale; tracking=pupil-only `pupilDx/Dy`; blink=`open` eyelid factor; shake=`translate`+rotate while happy; happy pink). **try/catch + `global.logError` once + fallback to `drawEyeLegacy`.** Existing tracking/blink/happy/shake state kept. Menu `extension.js` untouched.
+  - **Rollback:** `git checkout -- desklets/glass-widgets@liquid-glass/desklet.js`; remove `eye-geometry.js`/`eye-keyframes.json`.
