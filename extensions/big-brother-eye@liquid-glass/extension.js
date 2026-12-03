@@ -80,9 +80,14 @@ const ANGRY_KEYS = [
     // The morph lifts by (du+dl)/2, so the aperture (and the pupil) stays on CY.
     { du:  6, dl: 26, red: 0.00, pupil: 1.000, lash: 0.00 },  // 1 normal almond
     { du:  8, dl: 42, red: 0.15, pupil: 1.000, lash: 0.00 },  // 2 inverted-V upper lid
-    { du:  9, dl: 43, red: 0.60, pupil: 0.950, lash: 0.55 },  // 3 narrow + short lashes
-    { du: 10, dl: 44, red: 1.00, pupil: 0.900, lash: 1.00 }   // 4 red crown, thick V
+    { du:  9, dl: 43, red: 0.60, pupil: 0.900, lash: 0.55 },  // 3 narrow + short lashes
+    { du: 10, dl: 44, red: 1.00, pupil: 0.790, lash: 1.00 }   // 4 red crown, thick V
 ];
+// Angry only: pull the white centre in and grow the dark dot, so the smaller pupil reads
+// as a thicker dark ring instead of a bigger light hole. Normal/hover/lazy keep the shared
+// eyeGeometry scales (0.52 / 0.24) exactly.
+const ANGRY_PUPIL_RING_SCALE = 0.42;   // white fill radius = r * 0.42 (was 0.52)
+const ANGRY_PUPIL_DOT_SCALE = 0.30;    // dark dot radius = r * 0.30 (was 0.24)
 // [side, x fraction, length, width, bend]; side -1/+1 sweeps outward, 0 points straight up.
 // The bend lifts the middle of each tapered lash so the crown reads as lashes, not spikes.
 const ANGRY_LASHES = [
@@ -580,9 +585,12 @@ function fitPupil(G, arr, cx, cy, r) {
 }
 
 // Pupil clipped by the blended body; uses EYE_STYLE's iris/ring/dot radii and colours.
-function drawMenuPupil(cr, G, arr, pr, px, py) {
+// ringScale/dotScale are optional: omitted (or null) uses the shared minitru values.
+function drawMenuPupil(cr, G, arr, pr, px, py, ringScale, dotScale) {
     let S = G.EYE_STYLE;
     if (!(pr > 0.01)) return;
+    let ring = ringScale == null ? S.PUPIL_RING_SCALE : ringScale;
+    let dot = dotScale == null ? S.PUPIL_DOT_SCALE : dotScale;
     let r = S.PUPIL_IRIS_R * pr;
     let cx = S.CX + px, cy = S.CY + py;
     cr.save();
@@ -591,9 +599,9 @@ function drawMenuPupil(cr, G, arr, pr, px, py) {
     cr.setSourceRGB(S.DARK[0], S.DARK[1], S.DARK[2]);
     cr.arc(cx, cy, r, 0, Math.PI * 2); cr.fill();
     cr.setSourceRGB(S.WHITE[0], S.WHITE[1], S.WHITE[2]);   // no pink in the menu eye
-    cr.arc(cx, cy, r * S.PUPIL_RING_SCALE, 0, Math.PI * 2); cr.fill();
+    cr.arc(cx, cy, r * ring, 0, Math.PI * 2); cr.fill();
     cr.setSourceRGB(S.DARK[0], S.DARK[1], S.DARK[2]);
-    cr.arc(cx, cy, r * S.PUPIL_DOT_SCALE, 0, Math.PI * 2); cr.fill();
+    cr.arc(cx, cy, r * dot, 0, Math.PI * 2); cr.fill();
     cr.restore();
 }
 
@@ -671,7 +679,12 @@ function drawMenuEye(cr, w, h, s, G) {
         let fit = fitPupil(G, arr, S.CX + px, S.CY + py, r);
         let cx = fit[0], cy = fit[1];
         r = fit[2];
-        drawMenuPupil(cr, G, arr, r / S.PUPIL_IRIS_R, cx - S.CX, cy - S.CY);
+        // Angry only: thinner white centre + fatter dark dot as the glare rises. At glare 0
+        // these are exactly the shared minitru scales, so the normal menu eye is unchanged.
+        let ringScale = menuLerp(S.PUPIL_RING_SCALE, ANGRY_PUPIL_RING_SCALE, glare);
+        let dotScale = menuLerp(S.PUPIL_DOT_SCALE, ANGRY_PUPIL_DOT_SCALE, glare);
+        drawMenuPupil(cr, G, arr, r / S.PUPIL_IRIS_R, cx - S.CX, cy - S.CY,
+                      ringScale, dotScale);
 
         // angry lashes: tapered like minitru, short and jagged at keyframe 3, a full red
         // crown at keyframe 4. Drawn outside the clip, rooted on the blended upper lid.
