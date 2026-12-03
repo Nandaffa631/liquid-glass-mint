@@ -1055,3 +1055,12 @@ Probe: `ministry-of-truth --classify "…"` prints `simple` or `complex: <reason
 - **Animation untouched:** blink timing/chance, happy timing, shake, tracking math and state logic are unchanged; `desklet.js` is unchanged in this commit. Body still matches the menu eye (`BODY_HEIGHT_RATIO=1.0000`, `BODY_WIDTH_RATIO=1.0000`).
 - Verified with real GJS (`cjs`, `imports.cairo`, not node): 6 PNGs at **8x**, 0 exceptions; 37-draw happy/blink/gaze sweep, 0 exceptions; tracking clamps `1.000000/1.000000`. Output: `/tmp/opencode/look-v3/`.
   - **Rollback:** `git checkout -- desklets/glass-widgets@liquid-glass/eyeGeometry.js`; reinstall the previous installed copy.
+
+## Fix: minitru look v4 -- dark iris, taller centre spike, thick h3 crescent (local; rollback)
+
+- **Pupil/iris is now opaque dark ink** (`IRIS_INK #1a1a1f`) instead of a `CLEAR` cut-out. On the light glass the CLEAR ring revealed the background and read grey; the dark disc + body-coloured 1.5 dot now matches the menu eye's white -> dark ring -> light pupil pattern at any background. The iris fades into the body between `happy 0.55..0.75` so the h3 crescent does not pop from a dark slit; **h2 keeps the full dark pupil**, only the body tint turns pink-white.
+- **Centre spike:** mid spike `2.30` vs side spikes `1.40` (1.64x), lashes capped at `1.20`, so the silhouette is clearly one tall spike + two small ones (measured 19 px vs 12 px at 8x).
+- **Happy3/4:** h3 is a stroked `1.1`-wide crescent; the stroke width eases `1.1 -> 1.5` continuously into the h4 arch with the same round caps, so there is no width/shape jump at the h3/h4 step. The stroke's top edge stays on the upper-lid curve, so the crown/lashes keep their `0.55` gap and never overlap the crescent.
+- **Animation untouched:** `desklet.js` unchanged; blink/happy timing, shake, tracking math and state logic identical (`TRACK_MAX_H_RATIO=1.000000`, `TRACK_MAX_V_RATIO=1.000000`); body still matches the menu eye (`BODY_HEIGHT_RATIO=1.0000`, `BODY_WIDTH_RATIO=1.0000`).
+- Verified with real GJS (`cjs`, `imports.cairo`, not node): normal, h1-h4, blink 0.5 and an 8-frame h2->h4 strip at **8x** and **20 px** tall -- **14 PNGs, 0 exceptions**; 37-draw sweep, 0 exceptions. Output: `/tmp/opencode/look-v4/`.
+  - **Rollback:** `git checkout -- desklets/glass-widgets@liquid-glass/eyeGeometry.js`; reinstall the previous installed copy.

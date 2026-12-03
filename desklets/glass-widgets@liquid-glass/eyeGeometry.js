@@ -1,15 +1,16 @@
 // eyeGeometry.js — pure Cairo eye geometry for the Ministry of Truth "minitru" eye.
 // NO Cinnamon imports: this file can be unit-tested standalone (cjs + imports.gi.cairo).
 //
-// LOOK (normal body) is the menu eye's 16-unit almond, filled with no outline, the same CLEAR
-// iris ring + round pupil dot, drawn at size/16. Happy is built from the same body style:
-//   h1 normal body, iris cut-out slightly larger
-//   h2 lower lid rises, covering the bottom of the iris
-//   h3 upper + lower lids form a thin smiling crescent (iris almost covered)
-//   h4 one stroked pink arch "^", tip up, 1.5 wide, round caps
-// Brows are a separate fill shape above the upper lid (small gap): centre spike, two small
-// spikes, 5 natural curved tapered lashes and a mirrored horn per corner. All follow the upper
-// lid y so nothing floats or overlaps the arch. Animation timing/state stays in desklet.js.
+// LOOK (normal body) is the menu eye's 16-unit almond, filled with no outline, a dark iris
+// ring + round pupil dot, drawn at size/16. Happy is built from the same body style:
+//   h1 normal body, iris slightly larger
+//   h2 lower lid rises, covering the bottom of the iris; body tint starts going pink-white
+//   h3 upper + lower lids form a stroked 1.1 smiling crescent (iris covered)
+//   h4 one stroked pink arch "^", tip up, 1.5 wide, round caps; width eases 1.1 -> 1.5
+// Brows are a separate fill shape above the upper lid (small gap): tall centre spike (~1.6x
+// the two side spikes), 5 natural curved tapered lashes and a mirrored horn per corner. All
+// follow the upper lid y so nothing floats or overlaps the crescent/arch. Animation timing and
+// state stay in desklet.js.
 
 // ---- tracking (all tunables for the gaze live here) ----
 const TRACK_GAZE_LERP = 0.15;     // current gaze lerps toward target ~0.15 per 60fps frame
@@ -23,15 +24,18 @@ const TRACK_HAPPY_STRENGTH = 0.5; // tracking strength while happy
 
 // ---- body (16-unit design space, same almond numbers as the menu eye) ----
 const EYE_SPACE = 16;
-const PUPIL_RING_R = 3.1;         // CLEAR iris ring radius
+const PUPIL_RING_R = 3.1;         // dark iris ring radius (opaque, reads on light glass)
 const PUPIL_R = 1.5;              // resting pupil dot radius
-const PUPIL_GROW = 0.2;           // h1 iris/pupil cut-out growth
+const PUPIL_GROW = 0.2;           // h1 iris/pupil growth
 const RING_GROW = 0.25;
-const ARCH_LINE_W = 1.5;          // h4 arch: one stroked curve, round caps
+const CRESCENT_HAPPY = 0.75;      // h3: from here on the eye is a stroked crescent
+const CRESCENT_W = 1.1;           // crescent stroke width at h3
+const ARCH_LINE_W = 1.5;          // h4 arch stroke width
 
 // ---- ink ----
 const BASE_INK = [0.961, 0.961, 0.969];   // #f5f5f7
 const PINK_INK = [1.000, 0.435, 0.682];   // #ff6fae
+const IRIS_INK = [0.100, 0.100, 0.120];   // menu-eye dark ring on its background
 
 // ---- brows (16-unit design space) ----
 const BROW_GAP = 0.55;            // gap between upper lid and every brow/lash base
@@ -39,21 +43,21 @@ const BROW_LASH_COUNT = 5;
 const BROW_LASH_TS = [0.13, 0.22, 0.42, 0.60, 0.86]; // fixed slots, kept clear of the 3 spikes
 const BROW_LASH_W = 0.65;         // max base width of one lash (relative units)
 const BROW_LASH_TIP = 0.035;      // tapered tip
-const BROW_LASH_LEN = 2.0;        // length at the 70% peak (before variation)
-const BROW_SPIKE_MID_H = 2.2;     // tall, but leaves a pixel of margin at 8x
-const BROW_SPIKE_SIDE_H = 1.3;
-const BROW_SPIKE_MID_W = 0.80;
-const BROW_SPIKE_SIDE_W = 0.50;
+const BROW_LASH_LEN = 1.20;       // shorter than the side spikes, so the centre reads alone
+const BROW_SPIKE_MID_H = 2.30;    // 1.64x the side spikes
+const BROW_SPIKE_SIDE_H = 1.40;
+const BROW_SPIKE_MID_W = 0.95;
+const BROW_SPIKE_SIDE_W = 0.55;
 const BROW_HORN_W = 0.8;
 const BROW_SEED = 0x51ee71;       // fixed seed: lashes never change between frames
 
 // body lid targets, as y offsets from the 8 centre (multiplied by the base openness).
-// stage 0/1 = normal, 2 = lower lid lifts, 3 = smiling crescent, 4 = thin closed arch.
+// stage 0/1 = normal, 2 = lower lid lifts, 3 = uniform 1.1 crescent, 4 = closed arch.
 const HAPPY_TARGETS = [
     { u: -5.0, us: -3.3, l: 5.0, ls: 3.3 },
     { u: -5.0, us: -3.3, l: 5.0, ls: 3.3 },
     { u: -5.0, us: -3.3, l: 1.4, ls: 1.0 },
-    { u: -3.9, us: -2.7, l: -2.9, ls: -2.0 },
+    { u: -3.9, us: -2.7, l: -2.8, ls: -1.6 },
     { u: -3.8, us: -2.1, l: -3.4, ls: -1.8 }
 ];
 
@@ -320,22 +324,23 @@ function drawMinitruEye(cr, frames, opts) {
     let tint = easeInOut(clamp01((happy - 0.18) / 0.82));
     let ink = mixRgb(BASE_INK, PINK_INK, tint);
 
-    // h4: one pink stroked arch, tip up, round caps; brows follow the same upper curve
-    if (happy >= 0.998) {
+    // h3..h4: one tinted stroked crescent/arch, tip up, round caps. The stroke TOP edge
+    // stays exactly on the upper-lid curve (centreline = lid + w/2), so the crown keeps the
+    // same gap and nothing overlaps it. Width eases 1.1 -> 1.5, no jump at the h3/h4 step.
+    if (happy >= CRESCENT_HAPPY) {
+        let k = easeInOut(clamp01((happy - CRESCENT_HAPPY) / (1 - CRESCENT_HAPPY)));
+        let w = lerp(CRESCENT_W, ARCH_LINE_W, k);
+        let half = w * 0.5;
         cr.save();
         cr.translate(ox + tr.bodyX, oy + tr.bodyY);
         cr.scale(sx, sy);
-        cr.setLineCap(1); cr.setLineWidth(ARCH_LINE_W);
-        cr.setSourceRGBA(PINK_INK[0], PINK_INK[1], PINK_INK[2], 1);
-        // Arch ink is 1.5 wide, so the centreline sits half a width below the lid curve:
-        // that keeps the stroke's TOP edge exactly on the upper-lid curve where the brows
-        // are rooted, so the 0.55 gap stays clear of the arch at every step.
-        let half = ARCH_LINE_W * 0.5;
+        cr.setLineCap(1); cr.setLineWidth(w);
+        cr.setSourceRGBA(ink[0], ink[1], ink[2], 1);
         cr.newPath(); cr.moveTo(p[0][0], p[0][1] + half);
         cr.curveTo(p[1][0], p[1][1] + half, p[2][0], p[2][1] + half, p[3][0], p[3][1] + half);
         cr.curveTo(p[4][0], p[4][1] + half, p[5][0], p[5][1] + half, p[6][0], p[6][1] + half);
         cr.stroke();
-        if (opts.drawBrows !== false) drawBrows(cr, usegs, PINK_INK);
+        if (opts.drawBrows !== false) drawBrows(cr, usegs, ink);
         cr.restore();
         return;
     }
@@ -349,17 +354,20 @@ function drawMinitruEye(cr, frames, opts) {
     bodyPath(cr, p);
     cr.fill();
 
-    // iris: CLEAR ring + round dot, clipped to the body; h1 grows it slightly
-    if (opts.drawPupil !== false) {
+    // iris: opaque dark ring + round pupil dot, clipped to the body; h1 grows it slightly.
+    // Opaque (not CLEAR) so it reads on light glass instead of picking up the background.
+    // As the lids close towards h3 the iris fades into the body (no dark slit -> solid
+    // crescent pop at the h3 boundary); h2 itself stays at full contrast.
+    let pupilVis = 1 - easeInOut(clamp01((happy - 0.55) / 0.20));
+    if (opts.drawPupil !== false && pupilVis > 0.001) {
         let grow = clamp01(happy / 0.25);
         let ringR = PUPIL_RING_R + RING_GROW * grow;
         let dotR = PUPIL_R + PUPIL_GROW * grow;
         let px = 8 + tr.dx, py = 8 + tr.dy;
         cr.save();
         bodyPath(cr, p); cr.clip();
-        cr.setOperator(0);
+        cr.setSourceRGBA(IRIS_INK[0], IRIS_INK[1], IRIS_INK[2], pupilVis);
         cr.arc(px, py, ringR, 0, 2 * Math.PI); cr.fill();
-        cr.setOperator(2);
         cr.setSourceRGBA(ink[0], ink[1], ink[2], 1);
         cr.arc(px, py, dotR, 0, 2 * Math.PI); cr.fill();
         cr.restore();
@@ -398,6 +406,7 @@ var EYE_GEOM = {
     bezierSegments, emitCurve, sampleSeg, lidFrame, browShapes, taperedCurve,
     computeTracking, drawMinitruEye, blendFrames, minitruHappyFrame,
     EYE_SPACE, PUPIL_RING_R, PUPIL_R, BROW_GAP, BROW_LASH_COUNT, BROW_LASH_W,
+    IRIS_INK, CRESCENT_HAPPY, CRESCENT_W, ARCH_LINE_W,
 };
 
 // dual export: Cinnamon GJS `imports` and Node/cjs `require`
