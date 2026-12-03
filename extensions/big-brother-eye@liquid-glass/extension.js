@@ -85,13 +85,13 @@ const ANGRY_KEYS = [
 // [side, x fraction, length, width, bend]; side -1/+1 sweeps outward, 0 points straight up.
 // The bend lifts the middle of each tapered lash so the crown reads as lashes, not spikes.
 const ANGRY_LASHES = [
-    [-1, 0.12, 8.0, 1.65, 1.4],
-    [-1, 0.25, 7.0, 1.40, 1.2],
-    [-1, 0.38, 6.0, 1.28, 1.0],
-    [ 0, 0.50, 7.5, 1.65, 1.4],
-    [+1, 0.62, 6.0, 1.28, 1.0],
-    [+1, 0.75, 7.0, 1.40, 1.2],
-    [+1, 0.88, 8.0, 1.65, 1.4]
+    [-1, 0.12, 12.0, 5.60, 1.4],
+    [-1, 0.25, 10.5, 5.00, 1.2],
+    [-1, 0.38,  9.0, 4.60, 1.0],
+    [ 0, 0.50, 11.5, 5.60, 1.4],
+    [+1, 0.62,  9.0, 4.60, 1.0],
+    [+1, 0.75, 10.5, 5.00, 1.2],
+    [+1, 0.88, 12.0, 5.60, 1.4]
 ];
 
 let applet = null, box = null, area = null, savedIcon = null, savedTooltip = null;

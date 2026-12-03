@@ -73,15 +73,16 @@ const SPIKE_SPECS = [
 // Thicker, slightly curved lashes: the bend keeps them from looking like stiff rods and
 // lets them read as motion while the lid blinks/tracks. bend > 0 curls the mid outward.
 const LASH_SPECS = [              // [side, x fraction, length, width, bend]
-    [-1, 0.30, 5.6, 1.10, 0.9],   // upper outer lash: thicker + curved
-    [-1, 0.50, 5.0, 1.00, 0.8],   // upper middle lash: thicker + curved
-    [+1, 0.55, 5.0, 1.00, 0.8],   // upper middle lash (right): thicker + curved
-    [+1, 0.75, 5.6, 1.10, 0.9]    // upper outer lash: thicker + curved
+    [-1, 0.30, 9.0, 2.80, 0.9],   // upper outer lash: long + bold + curved
+    [-1, 0.50, 8.0, 2.50, 0.8],   // upper middle lash: long + bold + curved
+    [+1, 0.55, 8.0, 2.50, 0.8],   // upper middle lash (right): long + bold + curved
+    [+1, 0.75, 9.0, 2.80, 0.9]    // upper outer lash: long + bold + curved
 ];
 
 const LASH_ROT_DEG = 32;          // slightly more lean so curved tips sweep outward
 const LASH_STEPS = 8;             // smoother taper for the thicker, curved lashes
 const LASH_WIDTH_SCALE = 2.0;     // draft passes wd * 2.0 into lash()
+const LASH_TIP_KEEP = 0.38;       // keep 38% of base width at the tip (avoids needle-thin look)
 
 const HORN_SIZE = 6;              // smaller, more refined horns
 const HORN_BASE_INSET = 1.0;      // a = (x - side*1.0, y + 0.5)
@@ -269,7 +270,8 @@ function lash(cr, base, nrm, tang, side, length, width, bend) {
         let dy = 2 * u * (mid[1] - base[1]) + 2 * t * (tip[1] - mid[1]);
         let L = Math.sqrt(dx * dx + dy * dy) || 1;
         let ox = -dy / L, oy = dx / L;
-        let w = width * (1 - t) * 0.5;
+        // taper toward LASH_TIP_KEEP (never to zero), so the lash stays visibly bold
+        let w = width * (1 - (1 - LASH_TIP_KEEP) * t) * 0.5;
         left.push([px + ox * w, py + oy * w]);
         right.push([px - ox * w, py - oy * w]);
     }

@@ -1101,3 +1101,12 @@ Probe: `ministry-of-truth --classify "…"` prints `simple` or `complex: <reason
 - **Animation untouched:** lid samples `[5,5,5,5,5]`, keyframes, blink timings, tracking, shake, state logic unchanged. Shared `eyeGeometry.js` synced byte-identical to desklet + extension (repo and installed).
 - Real cjs/Cairo render test: normal/gaze/blink/happy1-4, **0 exceptions** (`/tmp/opencode/look-out/*.png`). `diff -q` identical. node --check.
   - **Rollback:** `git checkout -- desklets/glass-widgets@liquid-glass/eyeGeometry.js extensions/big-brother-eye@liquid-glass/extension.js`.
+
+## Lashes: much thicker (tip taper kept, longer/bolder) — minitru + menu angry (local; rollback)
+
+- `eyeGeometry.js` `lash()`: taper now stops at `LASH_TIP_KEEP=0.38` (was straight to zero). Lashes read bold along their whole length instead of needle-thin; affects both desklet and menu.
+- `LASH_SPECS` (minitru): length 5.0/5.6 → **8.0/9.0**, width 1.0/1.1 → **2.50/2.80** (base ≈ 5.0/5.6 design units after `LASH_WIDTH_SCALE=2.0`).
+- `extension.js` `ANGRY_LASHES`: length 6/7/8 → **9/10.5/12**, width 1.28/1.4/1.65 → **4.6/5.0/5.6** (base thickness = width). Bold red crown.
+- **Animation untouched:** lid samples, keyframes, blink timings, tracking, shake, state logic unchanged. Shared module synced byte-identical (repo + installed, desklet + extension).
+- Real cjs/Cairo render: normal/gaze/blink/happy1-4, **0 exceptions** (`/tmp/opencode/look-out2/*.png`). `diff -q` identical. node --check.
+  - **Rollback:** `git checkout -- desklets/glass-widgets@liquid-glass/eyeGeometry.js extensions/big-brother-eye@liquid-glass/extension.js`.
