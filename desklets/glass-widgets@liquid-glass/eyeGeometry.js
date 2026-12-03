@@ -1,23 +1,14 @@
-// eye-geometry.js — pure Cairo eye geometry for the Ministry of Truth "minitru" eye.
+// eyeGeometry.js — pure Cairo eye geometry for the Ministry of Truth "minitru" eye.
 // NO Cinnamon imports: this file can be unit-tested standalone (cjs + imports.gi.cairo).
 //
-// Ported faithfully from the approved previews (/tmp/opencode/eye-v4, eye-keyframes.json):
-//  - Catmull-Rom lid spline through 5 fixed-x samples, corner -> corner, -> cubic bezier;
-//    corners sharp; optional `sharp` index list for a crisp apex.
-//  - lashes / spikes / horns GENERATED from the upper-lid curve at draw time (no stored point
-//    lists); parameters `count/length/tilt/base_width`; base on the curve; direction = outward
-//    normal tilted away from centre; slight length variation; both horns mirror; no corner blob.
-//  - keyframes normal + happy1..happy4 (minitru viewBox 120x50); 60 fps ease-in-out blend.
-//  - single closed shape (upper + reversed lower, shared corners); fill + stroke; pupil clipped.
-// viewBox 120x50 is scaled to the actual widget size. Existing tracking/blink/shake are applied
-// by the caller; this file only produces geometry/drawing.
-
-// ---- static look matched to the live menu eye (extension.js `almond` + pupil) ----
-const MENU_STROKE = 1.5;        // round-cap line width (scaled by size/16); body itself is FILLED, no outline
-const MENU_LASH_W = 0.70;       // lash main pass width; second thin pass *0.5
-const PUPIL_IRIS = 3.1;         // CLEAR cut-out iris radius (relative), then ring + dot
-const HAPPY_ARCH_W = 1.5;       // happy closed arch stroke width, round caps (like menu closed-lid line)
-const HALO_ALPHA = 0.40;        // optional glow alpha (unused on minitru body; kept for parity)
+// LOOK (normal body) is copied from the menu eye in extensions/big-brother-eye@liquid-glass/
+// extension.js: the same 16-unit `almond` outline, filled with no outline, the same CLEAR iris
+// ring (3.1) + round pupil dot (1.5), drawn at size/16. The happy keyframes still drive the
+// 5-stage squint and the closed arch, but their 120x50 lid offsets are remapped onto the
+// 16-unit almond so the resting eye has the menu eye's height instead of a flat letterboxed lens.
+// Brows are a separate shape above the upper lid (small gap): 3 spikes, 7 tapered lashes and a
+// small curved horn at each corner, filled with the body ink, no outline.
+// Tracking constants and math stay in this file; animation state/timing stays in desklet.js.
 
 // ---- tracking (all tunables for the gaze live here) ----
 const TRACK_GAZE_LERP = 0.15;     // current gaze lerps toward target ~0.15 per 60fps frame
@@ -28,6 +19,26 @@ const TRACK_BODY_MIN = 1.0;       // whole-eye body parallax toward pointer (px)
 const TRACK_BODY_MAX = 2.0;       // ... at full deflection
 const TRACK_PUPIL_NARROW = 0.18;  // pupil narrows up to this fraction at the far edge
 const TRACK_HAPPY_STRENGTH = 0.5; // tracking strength while happy
+
+// ---- menu-eye body (16-unit design space, same numbers as extension.js) ----
+const EYE_SPACE = 16;             // widget size is divided by 16
+const BODY_HALF_W = 7.2;          // almond spans x 0.8..15.2
+const PUPIL_RING_R = 3.1;         // CLEAR iris ring radius
+const PUPIL_R = 1.5;              // resting pupil dot radius
+const PUPIL_HAPPY_R = 2.3;        // happy1/happy2 pupil dot radius
+const ARCH_LINE_W = 1.5;          // closed happy arch line width (round caps)
+
+// ---- brows (16-unit design space) ----
+const BROW_GAP = 0.55;            // gap between upper lid and brow base
+const BROW_LASH_COUNT = 7;
+const BROW_LASH_LEN = 1.5;
+const BROW_LASH_BASE = 0.13;
+const BROW_SPIKE_MID_H = 2.4;     // tall centre spike
+const BROW_SPIKE_SIDE_H = 1.3;    // two small side spikes
+const BROW_SPIKE_MID_HALF = 0.65;
+const BROW_SPIKE_SIDE_HALF = 0.42;
+// horn outline relative to the upper outer corner (from the approved 120x50 frames, remapped)
+const BROW_HORN = [[-0.24, 0.17], [-0.40, -1.00], [-0.56, -2.67], [-0.08, -2.67]];
 
 function lerp(a, b, t) { return a + (b - a) * t; }
 function clamp01(x) { return x < 0 ? 0 : x > 1 ? 1 : x; }
@@ -40,7 +51,44 @@ function hexrgb(h) {
     return [parseInt(h.substr(0, 2), 16) / 255, parseInt(h.substr(2, 2), 16) / 255, parseInt(h.substr(4, 2), 16) / 255];
 }
 
-// ---- Catmull-Rom -> cubic bezier ----
+// ---- menu eye almond, unchanged (16-unit space) ----
+function almond(cr, o) {
+    let h = 5 * o;
+    cr.moveTo(0.8, 8);
+    cr.curveTo(2.7, 8 - 0.66 * h, 5.2, 8 - h, 8, 8 - h);
+    cr.curveTo(10.8, 8 - h, 13.3, 8 - 0.66 * h, 15.2, 8);
+    cr.curveTo(13.3, 8 + 0.66 * h, 10.8, 8 + h, 8, 8 + h);
+    cr.curveTo(5.2, 8 + h, 2.7, 8 + 0.66 * h, 0.8, 8);
+    cr.closePath();
+}
+
+// 13 control points of the menu almond: upper 0..6, lower 7..12 (reverse order back to 0.8,8).
+function almondPoints(o) {
+    let h = 5 * clamp01(o);
+    return [
+        [0.8, 8],
+        [2.7, 8 - 0.66 * h], [5.2, 8 - h], [8, 8 - h],
+        [10.8, 8 - h], [13.3, 8 - 0.66 * h], [15.2, 8],
+        [13.3, 8 + 0.66 * h], [10.8, 8 + h], [8, 8 + h],
+        [5.2, 8 + h], [2.7, 8 + 0.66 * h], [0.8, 8]
+    ];
+}
+
+function bodyPath(cr, p) {
+    cr.newPath();
+    cr.moveTo(p[0][0], p[0][1]);
+    cr.curveTo(p[1][0], p[1][1], p[2][0], p[2][1], p[3][0], p[3][1]);
+    cr.curveTo(p[4][0], p[4][1], p[5][0], p[5][1], p[6][0], p[6][1]);
+    cr.curveTo(p[7][0], p[7][1], p[8][0], p[8][1], p[9][0], p[9][1]);
+    cr.curveTo(p[10][0], p[10][1], p[11][0], p[11][1], p[12][0], p[12][1]);
+    cr.closePath();
+}
+
+// upper/lower as two cubic segments, for sampling the lid and rooting the brow on it
+function upperSegs(p) { return [[p[0], p[1], p[2], p[3]], [p[3], p[4], p[5], p[6]]]; }
+function lowerSegs(p) { return [[p[6], p[7], p[8], p[9]], [p[9], p[10], p[11], p[12]]]; }
+
+// ---- Catmull-Rom -> cubic bezier (only used for the closed happy arch and sampling) ----
 function bezierSegments(pts, sharp) {
     sharp = sharp || [];
     let n = pts.length, segs = [];
@@ -71,47 +119,81 @@ function sampleSeg(segs, t) {
             mt * mt * mt * a[1] + 3 * mt * mt * u * c1[1] + 3 * mt * u * u * c2[1] + u * u * u * b[1]];
 }
 
-// ---- generated ornaments from the upper-lid curve ----
-function ornamentsFromUpper(upperXs, upperYs, sharp, params, scaleX, scaleY) {
-    params = params || { count: 7, length: 5, tilt: 0.5, base_width: 1.4 };
-    let count = params.count || 7, length = params.length || 5, tilt = params.tilt == null ? 0.5 : params.tilt;
-    let baseW = params.base_width == null ? (params.baseWidth || 1.4) : params.base_width;
-    let pts = [];
-    for (let i = 0; i < upperXs.length; i++) pts.push([upperXs[i], upperYs[i]]);
-    let segs = bezierSegments(pts, sharp || []);
-    let xmid = (upperXs[0] + upperXs[upperXs.length - 1]) / 2.0;
-    let lashes = [], spikes = [], horns = [];
+// ---- happy frame (120x50) offsets remapped onto the 16-unit almond ----
+// x: keyframe 15..105 -> almond 0.8..15.2;  y: keyframe 25 +/- -> almond 8 +/- (dy/3)
+function kfX(x) { return 8 + (x - 60) * (14.4 / 90); }
+function kfY(y) { return 8 + (y - 25) / 3; }
+const KF_XS = [0.8, 4.4, 8, 11.6, 15.2];
 
-    function anchor(t) {
-        let p = sampleSeg(segs, t);
-        let horiz = p[0] < xmid - 1e-6 ? -1 : (p[0] > xmid + 1e-6 ? 1 : 0);
-        let nx = horiz * 0.35, ny = -1.0, nl = Math.sqrt(nx * nx + ny * ny) || 1; nx /= nl; ny /= nl;
-        return { x: p[0], y: p[1], nx: nx, ny: ny };
+function kfDeltas(normal, frame, key) {
+    let out = [];
+    for (let i = 0; i < normal[key].length; i++) out.push((frame[key][i] - normal[key][i]) / 3);
+    return out;
+}
+function deltaAt(ds, x) {
+    if (x <= KF_XS[0]) return ds[0];
+    if (x >= KF_XS[KF_XS.length - 1]) return ds[ds.length - 1];
+    for (let i = 0; i < KF_XS.length - 1; i++) {
+        if (x <= KF_XS[i + 1]) {
+            let t = (x - KF_XS[i]) / (KF_XS[i + 1] - KF_XS[i]);
+            return lerp(ds[i], ds[i + 1], t);
+        }
     }
-    // 7 tapered lashes, evenly spaced, slight length variation, tilted outward
-    for (let i = 0; i < count; i++) {
-        let a = anchor((i + 0.5) / count);
-        let L = length * (1.0 + 0.25 * Math.sin(i * 1.7)), bw = baseW / 2.0;
-        lashes.push({ p: [[a.x - bw, a.y], [a.x + a.nx * L * (tilt + 0.4), a.y + a.ny * L], [a.x + bw, a.y]] });
-    }
-    // tall center triangle + two small side triangles, on top of upper lid
-    let mid = anchor(0.5); spikes.push({ p: [[mid.x - 4, mid.y], [mid.x, mid.y - 12], [mid.x + 4, mid.y]] });
-    let s32 = anchor(0.32); spikes.push({ p: [[s32.x - 2.5, s32.y], [s32.x, s32.y - 6], [s32.x + 2.5, s32.y]] });
-    let s68 = anchor(0.68); spikes.push({ p: [[s68.x - 2.5, s68.y], [s68.x, s68.y - 6], [s68.x + 2.5, s68.y]] });
-    // one curved horn per corner, base overlapping corner, mirrored, tapered, up + outward, no blob
-    let xL = pts[0][0], yL = pts[0][1], xR = pts[pts.length - 1][0], yR = pts[pts.length - 1][1];
-    horns.push({ p: [[xL - 1.5, yL + 0.5], [xL - 5, yL - 3], [xL - 6, yL - 8], [xL - 3, yL - 8]] });
-    horns.push({ p: [[xR + 1.5, yR + 0.5], [xR + 5, yR - 3], [xR + 6, yR - 8], [xR + 3, yR - 8]] });
-
-    function sc(it) { let poly = it.p || it; return { p: poly.map(q => [q[0] * scaleX, q[1] * scaleY]) }; }
-    return { lashes: lashes.map(sc), spikes: spikes.map(sc), horns: horns.map(sc) };
+    return 0;
 }
 
-function fillPoly(cr, pts, ox, oy) {
-    if (!pts.length) return;
-    cr.newPath(); cr.moveTo(ox + pts[0][0], oy + pts[0][1]);
-    for (let i = 1; i < pts.length; i++) cr.lineTo(ox + pts[i][0], oy + pts[i][1]);
-    cr.closePath(); cr.fill();
+function bodyPoints(open, normal, frame) {
+    let p = almondPoints(open);
+    if (!normal || !frame) return p;
+    let du = kfDeltas(normal, frame, 'upper'), dl = kfDeltas(normal, frame, 'lower');
+    for (let i = 0; i <= 6; i++) p[i][1] += deltaAt(du, p[i][0]);
+    for (let i = 7; i <= 12; i++) p[i][1] += deltaAt(dl, p[i][0]);
+    return p;
+}
+
+// ---- brow: separate fill shape floating just above the upper lid ----
+function browShapes(segs) {
+    let shapes = [];
+    function base(t) {
+        let p = sampleSeg(segs, t);
+        let nx = p[0] < 8 ? -0.35 : 0.35, ny = -1.0;
+        let nl = Math.sqrt(nx * nx + ny * ny) || 1;
+        return { x: p[0], y: p[1] - BROW_GAP, nx: nx / nl, ny: ny / nl };
+    }
+    // 7 tapered lashes rooted on the brow line
+    for (let i = 0; i < BROW_LASH_COUNT; i++) {
+        let a = base((i + 0.5) / BROW_LASH_COUNT);
+        let L = BROW_LASH_LEN * (1.0 + 0.10 * Math.sin(i * 1.7));
+        let bw = BROW_LASH_BASE * (0.85 + 0.30 * Math.sin(i * 2.1));
+        shapes.push({ p: [[a.x - bw, a.y], [a.x + a.nx * L, a.y + a.ny * L], [a.x + bw, a.y]] });
+    }
+    // tall centre spike + two small side spikes
+    let m = base(0.5);
+    shapes.push({ p: [[m.x - BROW_SPIKE_MID_HALF, m.y], [m.x, m.y - BROW_SPIKE_MID_H], [m.x + BROW_SPIKE_MID_HALF, m.y]] });
+    let s1 = base(0.32);
+    shapes.push({ p: [[s1.x - BROW_SPIKE_SIDE_HALF, s1.y], [s1.x, s1.y - BROW_SPIKE_SIDE_H], [s1.x + BROW_SPIKE_SIDE_HALF, s1.y]] });
+    let s2 = base(0.68);
+    shapes.push({ p: [[s2.x - BROW_SPIKE_SIDE_HALF, s2.y], [s2.x, s2.y - BROW_SPIKE_SIDE_H], [s2.x + BROW_SPIKE_SIDE_HALF, s2.y]] });
+    // one small curved horn at each corner, mirrored, rooted just above the corner
+    let cL = segs[0][0], cR = segs[segs.length - 1][3];
+    let hl = [], hr = [];
+    for (let i = 0; i < BROW_HORN.length; i++) {
+        hl.push([cL[0] + BROW_HORN[i][0], cL[1] - BROW_GAP + BROW_HORN[i][1]]);
+        hr.push([cR[0] - BROW_HORN[i][0], cR[1] - BROW_GAP + BROW_HORN[i][1]]);
+    }
+    shapes.push({ p: hl }); shapes.push({ p: hr });
+    return shapes;
+}
+
+function drawBrows(cr, segs, ink) {
+    let shapes = browShapes(segs);
+    cr.setSourceRGBA(ink[0], ink[1], ink[2], 1);
+    for (let i = 0; i < shapes.length; i++) {
+        let pts = shapes[i].p;
+        cr.newPath(); cr.moveTo(pts[0][0], pts[0][1]);
+        for (let j = 1; j < pts.length; j++) cr.lineTo(pts[j][0], pts[j][1]);
+        cr.closePath(); cr.fill();
+    }
 }
 
 // ---- gaze math: normalized target -> clamped pupil offset + body parallax ----
@@ -130,7 +212,6 @@ function computeTracking(upper, lower, gazeX, gazeY, happy) {
     }
     let halfH = (botMax - topMin) / 2.0;
     let hmax = TRACK_HMAX_FRAC * halfW, vmax = TRACK_VMAX_FRAC * halfH;
-    // pupil centre: target offset clamped to an ellipse inside the lids
     let dx = gx * hmax, dy = gy * vmax;
     let e = (hmax > 0 ? dx * dx / (hmax * hmax) : 0) + (vmax > 0 ? dy * dy / (vmax * vmax) : 0);
     if (e > 1) { let s = 1 / Math.sqrt(e); dx *= s; dy *= s; }
@@ -147,88 +228,85 @@ function computeTracking(upper, lower, gazeX, gazeY, happy) {
              hmax: hmax, vmax: vmax, gazeX: gx, gazeY: gy };
 }
 
-// ---- main: draw one keyframe at (ox,oy), viewBox scaled to (vwScaleX,vhScaleY); tracking added by caller ----
-function drawMinitruEye(cr, fr, opts) {
+// sample the current lid 5 times (used only for tracking bounds)
+function lidSamples(p, segs, lower) {
+    let out = [];
+    for (let i = 0; i < 5; i++) out.push(sampleSeg(segs, i / 4));
+    return out;
+}
+
+// ---- main: draw the minitru eye at (ox,oy), 16-unit space scaled by (sx,sy) ----
+// frames = the approved 120x50 keyframes (normal + happy1..happy4); opts.happy 0..1,
+// opts.open 0..1 (lid openness / blink), opts.gazeX/gazeY -1..1.
+function drawMinitruEye(cr, frames, opts) {
     opts = opts || {};
     let sx = opts.scaleX == null ? 1 : opts.scaleX, sy = opts.scaleY == null ? 1 : opts.scaleY;
     let ox = opts.ox || 0, oy = opts.oy || 0;
-    let xs = fr.xs, upper = [], lower = [];
-    for (let i = 0; i < xs.length; i++) { upper.push([xs[i], fr.upper[i]]); lower.push([xs[i], fr.lower[i]]); }
-    let sharp = fr.sharp || [];
-    let shape = upper.concat(lower.slice().reverse());
-    let allSharp = [0, shape.length - 1].concat(sharp);
-
-    let col = hexrgb(fr.strokeColor || '#f5f5f7');
-    let fill = fr.fill && fr.fill !== 'none' ? hexrgb(fr.fill) : null;
-
-    // ---- tracking: smooth gaze (caller), aperture clamp, parallax, narrowing (happy = half strength) ----
     let happy = clamp01(opts.happy || 0);
-    let tr = computeTracking(upper, lower,
-        opts.gazeX == null ? (opts.pupilDx || 0) : opts.gazeX,
-        opts.gazeY == null ? (opts.pupilDy || 0) : opts.gazeY, happy);
-    let dx = tr.dx, dy = tr.dy, bodyX = tr.bodyX, bodyY = tr.bodyY;
-    let pupilDx = dx + (opts.pupilDxExtra || 0);
-    let pupilDy = dy + (opts.pupilDyExtra || 0);
-    let pupilScaleX = tr.pupilScaleX;
+    let open = clamp01(opts.open == null ? 1 : opts.open);
+    let normal = frames && frames.length ? frames[0] : null;
+    let frame = frames && frames.length ? minitruHappyFrame(frames, happy) : null;
+    if (!frame) return;
 
-    // HAPPY closed arch: tip UP, stroked line HAPPY_ARCH_W round caps, no pupil/fill (like menu closed-lid line)
-    if (opts.happyArch || (fr.name && /arch/.test(fr.name))) {
-        let sscale = Math.min(sx, sy);
-        cr.save(); cr.translate(ox + bodyX, oy + bodyY); cr.setLineCap(1); cr.setLineWidth(HAPPY_ARCH_W * sscale);
-        if (fill) cr.setSourceRGBA(fill[0], fill[1], fill[2], 1); else cr.setSourceRGBA(col[0], col[1], col[2], 1);
-        cr.newPath(); cr.moveTo(shape[0][0] * sx, shape[0][1] * sy); emitCurve(cr, shape, sx, sy, 0, 0, allSharp, false); cr.closePath(); cr.stroke();
-        // ornaments still on top, filled
-        let orn = ornamentsFromUpper(upper.map(p=>p[0]), upper.map(p=>p[1]), sharp, fr.params || null, sx, sy); let sp = orn.spikes.concat(orn.horns);
-        for (let i=0;i<sp.length;i++) fillPoly(cr, sp[i].p, 0, 0);
-        cr.setLineWidth(MENU_LASH_W * sscale);
-        for (let i=0;i<orn.lashes.length;i++){ let pts=orn.lashes[i].p; cr.newPath(); cr.moveTo(pts[0][0],pts[0][1]); for(let j=1;j<pts.length;j++)cr.lineTo(pts[j][0],pts[j][1]); cr.stroke(); }
-        cr.restore(); return;
+    let col = hexrgb(frame.strokeColor || '#f5f5f7');
+    let fill = frame.fill && frame.fill !== 'none' ? hexrgb(frame.fill) : null;
+    let ink = fill || col;
+
+    // closed happy arch: tip UP, pink line, no pupil, same brow crown above it
+    if (frame.name && /arch/.test(frame.name)) {
+        let up = [], lo = [];
+        for (let i = 0; i < frame.xs.length; i++) { up.push([kfX(frame.xs[i]), kfY(frame.upper[i])]); lo.push([kfX(frame.xs[i]), kfY(frame.lower[i])]); }
+        let tr = computeTracking(up, lo, opts.gazeX, opts.gazeY, happy);
+        let shape = up.concat(lo.slice().reverse());
+        cr.save();
+        cr.translate(ox + tr.bodyX, oy + tr.bodyY);
+        cr.scale(sx, sy);
+        cr.setLineCap(1); cr.setLineWidth(ARCH_LINE_W);
+        cr.setSourceRGBA(col[0], col[1], col[2], 1);
+        emitCurve(cr, shape, 1, 1, 0, 0, [0, shape.length - 1], true);
+        cr.closePath(); cr.stroke();
+        if (opts.drawBrows !== false) drawBrows(cr, bezierSegments(up, []), col);
+        cr.restore();
+        return;
     }
 
-    let sscale = Math.min(sx, sy); let scale16 = sscale;   // menu uses s=size/16; we pass explicit scale
-    let CLEAR = (opts.cairo && opts.cairo.Operator) ? opts.cairo.Operator.CLEAR : 0;
-    let OVER = (opts.cairo && opts.cairo.Operator) ? opts.cairo.Operator.OVER : 2;
+    // normal/happy squint body: menu almond, lid offsets from the happy keyframes
+    let p = bodyPoints(open, normal, frame);
+    let usegs = upperSegs(p), lsegs = lowerSegs(p);
+    let upSamples = lidSamples(p, usegs, false), loSamples = lidSamples(p, lsegs, true);
+    let tr = computeTracking(upSamples, loSamples, opts.gazeX, opts.gazeY, happy);
 
-    // ---- menu-eye matching style: FILLED body, no outline; spikes+horns same fill, no outline; round caps ----
-    cr.save(); cr.translate(ox, oy);
-    cr.translate(bodyX, bodyY);                       // body parallax; ornaments drawn after this follow body only
-    cr.setLineCap(1);                                 // ROUND caps
-    cr.setSourceRGBA(col[0], col[1], col[2], 1);
-    cr.newPath(); cr.moveTo(shape[0][0] * sx, shape[0][1] * sy);
-    emitCurve(cr, shape, sx, sy, 0, 0, allSharp, false); cr.closePath();
-    if (fill) cr.setSourceRGBA(fill[0], fill[1], fill[2], 1); else cr.setSourceRGBA(col[0], col[1], col[2], 1);
-    cr.fill();                                        // FILLED body, NOT stroked
+    cr.save();
+    cr.translate(ox + tr.bodyX, oy + tr.bodyY);
+    cr.scale(sx, sy);
 
-    // generated ornaments (spikes + horns + lashes): need the body's clip region for pupil order;
-    // menu draws pupil inside clip; we clip for pupil, restore, then draw ornaments on top.
-    // pupil: cut-out iris (CLEAR) + ring + dot, clipped to eye shape; centre clamped inside aperture
-    if (fr.pupil && opts.drawPupil !== false) {
-        let p = fr.pupil; let px0 = p.x + pupilDx + (opts.pupilDx || 0), py0 = p.y + pupilDy + (opts.pupilDy || 0);
-        let ry = p.r * sscale, rx = ry * pupilScaleX; let isc = PUPIL_IRIS * sscale; let iris = Math.max(isc, ry);   // ring clear radius
+    // body: filled, no outline, exact menu almond at rest
+    cr.setSourceRGBA(ink[0], ink[1], ink[2], 1);
+    bodyPath(cr, p);
+    cr.fill();
+
+    // pupil: CLEAR iris ring + round dot, clipped to the body (same as the menu eye)
+    if (frame.pupil && opts.drawPupil !== false) {
+        let pr = PUPIL_R;
+        if (frame.pupil.r > 9) pr += (PUPIL_HAPPY_R - PUPIL_R) * Math.min(1, (frame.pupil.r - 9) / 2);
+        let px = 8 + tr.dx, py = 8 + tr.dy;
         cr.save();
-        cr.newPath(); cr.moveTo(shape[0][0] * sx, shape[0][1] * sy); emitCurve(cr, shape, sx, sy, 0, 0, allSharp, false); cr.closePath(); cr.clip();
-        // CLEAR operator: cut a hole for the iris/ring (menu uses setOperator(0)). NOTE: on a translucent
-        // card background this punches transparent; caller should verify CLEAR output.
-        cr.setOperator(CLEAR); cr.newPath(); cr.arc(px0 * sx, py0 * sy, iris, 0, 2 * Math.PI); cr.fill();
-        cr.setOperator(OVER);
-        // ring + dot (pupil) on top, same ink as body
-        if (fill) cr.setSourceRGBA(fill[0], fill[1], fill[2], 1); else cr.setSourceRGBA(col[0], col[1], col[2], 1);
-        cr.newPath(); cr.save(); cr.translate(px0 * sx, py0 * sy); cr.scale(rx / (ry || 1), 1); cr.arc(0, 0, ry, 0, 2 * Math.PI); cr.fill(); cr.restore();
+        bodyPath(cr, p); cr.clip();
+        cr.setOperator(0);                                   // CLEAR
+        cr.arc(px, py, PUPIL_RING_R, 0, 2 * Math.PI); cr.fill();
+        cr.setOperator(2);                                   // OVER
+        cr.setSourceRGBA(ink[0], ink[1], ink[2], 1);
+        cr.arc(px, py, pr, 0, 2 * Math.PI); cr.fill();
         cr.restore();
     }
 
-    // ornaments on top, follow body only; filled same colour as body, NO outline
-    if (fill) cr.setSourceRGBA(fill[0], fill[1], fill[2], 1); else cr.setSourceRGBA(col[0], col[1], col[2], 1);
-    let orn = ornamentsFromUpper(upper.map(p => p[0]), upper.map(p => p[1]), sharp, fr.params || null, sx, sy);
-    let sp = orn.spikes.concat(orn.horns);
-    for (let i = 0; i < sp.length; i++) fillPoly(cr, sp[i].p, 0, 0);   // spikes + horns filled, no outline
-    // lashes as thin strokes 0.7/0.5 (menu lash style), round caps, same colour
-    cr.setLineWidth(MENU_LASH_W * sscale); cr.setLineCap(1);
-    for (let i = 0; i < orn.lashes.length; i++) { let pts = orn.lashes[i].p; cr.newPath(); cr.moveTo(pts[0][0], pts[0][1]); for (let j=1;j<pts.length;j++) cr.lineTo(pts[j][0], pts[j][1]); cr.stroke(); }
+    // brows: separate shape above the upper lid, same ink, no outline
+    if (opts.drawBrows !== false) drawBrows(cr, usegs, ink);
+
     cr.restore();
 }
 
-// keyframe interpolation: blend two minitru frames by `k` (ease applied by caller); ornaments regenerated
+// keyframe interpolation: blend two minitru frames by `k` (ease applied by caller)
 function blendFrames(a, b, k) {
     k = clamp01(k);
     function iv(arr1, arr2) { return arr1.map((v, i) => lerp(v, arr2[i], k)); }
@@ -242,10 +320,10 @@ function blendFrames(a, b, k) {
     return fr;
 }
 
-// pick/blend a happy keyframe by `happy` 0..1 across normal->happy1->happy2->happy3->happy4; `t` drives 60fps ease elsewhere
+// pick/blend a happy keyframe by `happy` 0..1 across normal->happy1->happy2->happy3->happy4
 function minitruHappyFrame(frames, happy) {
     let h = clamp01(happy);
-    let seq = frames; // [normal, happy1, happy2, happy3, happy4]
+    let seq = frames;
     let segs = seq.length - 1; let pos = h * segs; let i = Math.min(segs - 1, Math.floor(pos)); let k = easeInOut(pos - i);
     if (h >= 1) return seq[seq.length - 1];
     if (h <= 0) return seq[0];
@@ -254,11 +332,12 @@ function minitruHappyFrame(frames, happy) {
 
 var EYE_GEOM = {
     lerp, clamp01, easeInOut, gazeAlpha, hexrgb,
-    bezierSegments, emitCurve, sampleSeg, ornamentsFromUpper, computeTracking,
-    drawMinitruEye, blendFrames, minitruHappyFrame,
+    almond, almondPoints, bodyPoints, bodyPath, upperSegs, lowerSegs,
+    bezierSegments, emitCurve, sampleSeg, browShapes,
+    computeTracking, drawMinitruEye, blendFrames, minitruHappyFrame,
+    EYE_SPACE, BODY_HALF_W, PUPIL_RING_R, PUPIL_R,
 };
 
 // dual export: Cinnamon GJS `imports` and Node/cjs `require`
 if (typeof module !== 'undefined' && module.exports) module.exports = EYE_GEOM;
 var __eg = EYE_GEOM;   // GJS exposes top-level vars; Cinnamon imports pick these up
-// for Cinnamon `imports` modules, individual names are exported implicitly by `var`/`function`.

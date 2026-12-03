@@ -508,32 +508,20 @@ class GlassWidgets extends Desklet.Desklet {
             if (!G || !kf || typeof G.drawMinitruEye !== 'function' || !kf.frames || !kf.frames.length)
                 return this.drawEyeLegacy(a);
             let cr = a.get_context(); let [w, h] = a.get_surface_size();
-            let vw = kf.viewBox ? kf.viewBox[2] : 120, vh = kf.viewBox ? kf.viewBox[3] : 50;
-            let scale = Math.min(w / vw, h / vh); if (!(scale > 0)) scale = 1;
+            // Menu-eye proportions: draw in 16-unit space (same as extension.js), size/16.
+            let u = G.EYE_SPACE || 16;
+            let scale = Math.min(w, h) / u; if (!(scale > 0)) scale = 1;
             let happy = st ? G.clamp01(st.happy || 0) : 0;
             let open = st ? G.clamp01(st.open == null ? 1 : st.open) : 1;
-            // base keyframe = smooth blend normal -> happy1..4 by `happy`; tracking kept
-            let base = G.minitruHappyFrame(kf.frames, happy);
-            // BLINK: eyelid close factor `open` (0..1). Keep it out of ornaments; squash lids.
-            let frame = { name: base.name, xs: base.xs, sharp: base.sharp || [], params: base.params,
-                          fill: base.fill, strokeColor: base.strokeColor, stroke: base.stroke,
-                          upper: base.upper.slice(), lower: base.lower.slice(), pupil: base.pupil };
-            // apply blink eyelid close: lower lid rises / upper dips by (1-open)
-            let close = (1 - open) * 8 * (happy > 0.5 ? 0 : 1);
-            for (let i = 0; i < frame.lower.length; i++) frame.lower[i] = frame.lower[i] - close;
-            // happy keyframes already handle pink/arch; keep tracking on pupil
-            if (frame.pupil) frame.pupil = { x: frame.pupil.x, y: frame.pupil.y + (1 - open) * 4, r: frame.pupil.r };
-            let cx = (vw * scale) / 2, cy = (vh * scale) / 2;
+            let cx = w / 2, cy = h / 2;
             cr.save();
-            // SHAKE offset: translate before drawing (only while happy/answering); tracking stays pupil-only
+            // SHAKE offset: translate/rotate before drawing (only while happy/answering)
             if (st && happy > 0.001) { cr.translate(st.shakeX || 0, st.shakeY || 0); cr.translate(cx, cy); cr.rotate(st.shakeR || 0); cr.translate(-cx, -cy); }
-            // TRACKING: move only the pupil, not the whole eye
-            G.drawMinitruEye(cr, frame, { scaleX: scale, scaleY: scale,
-                                          ox: (w - vw * scale) / 2, oy: (h - vh * scale) / 2,
-                                          gazeX: st ? (st.gazeX || 0) : 0, gazeY: st ? (st.gazeY || 0) : 0,
-                                          happy: happy,
-                                          pupilDx: 0, pupilDy: 0,
-                                          drawPupil: !(st && happy > 0.5 && open < 0.14) });
+            G.drawMinitruEye(cr, kf.frames, { scaleX: scale, scaleY: scale,
+                                              ox: (w - u * scale) / 2, oy: (h - u * scale) / 2,
+                                              gazeX: st ? (st.gazeX || 0) : 0, gazeY: st ? (st.gazeY || 0) : 0,
+                                              happy: happy, open: open,
+                                              drawPupil: !(st && happy > 0.5 && open < 0.14) });
             cr.restore();
             if (cr.$dispose) cr.$dispose();
         } catch (e) {
