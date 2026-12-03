@@ -65,10 +65,10 @@ const SPIKE_SPECS = [
 ];
 
 const LASH_SPECS = [              // [side, x fraction, length, width, bend]
-    [-1, 0.30, 5.0, 0.6, 0.0],    // upper outer lash: shorter, finer
-    [-1, 0.50, 4.5, 0.5, 0.0],    // upper middle lash: shorter, finer
-    [+1, 0.55, 4.5, 0.5, 0.0],    // upper middle lash (right): shorter, finer
-    [+1, 0.75, 5.0, 0.6, 0.0]     // upper outer lash: shorter, finer
+    [-1, 0.30, 5.0, 0.8, 0.0],    // upper outer lash: thicker
+    [-1, 0.50, 4.5, 0.7, 0.0],    // upper middle lash: thicker
+    [+1, 0.55, 4.5, 0.7, 0.0],    // upper middle lash (right): thicker
+    [+1, 0.75, 5.0, 0.8, 0.0]     // upper outer lash: thicker
 ];
 
 const LASH_ROT_DEG = 30;          // reduced from 38: less outward lean, softer look
@@ -309,8 +309,8 @@ function drawOrnaments(cr, up, color, strokeW, strokeCol, ornScale) {
 }
 
 // ===================== pupil =====================
-// Transparent iris with ring + dot (no solid fill). Ring uses tint-aware color,
-// dot is dark. The "transparent circle ring" lets the eye background show through.
+// Thicker gray iris ring + dark dot. Ring is visible through the lid curve;
+// no solid fill so the widget background shows through center.
 function drawPupil(dr, hu, hl, tint, pupil, px, py) {
     if (!(pupil > PUPIL_DRAW_MIN)) return;
     let r = PUPIL_IRIS_R * pupil;
@@ -318,12 +318,13 @@ function drawPupil(dr, hu, hl, tint, pupil, px, py) {
     dr.save();
     bodyPath(dr, hu, hl);
     dr.clip();
-    // No solid iris fill — transparent center shows the glass/widget background
-    let ring = mixRgb(COL_WHITE, COL_PINKLIGHT, tint || 0);
-    dr.setSourceRGB(ring[0], ring[1], ring[2]);
-    dr.arc(cx, cy, r * PUPIL_RING_SCALE, 0, TAU); dr.fill();
+    // Thicker gray ring — scale up from original so it's clearly visible;
+    // neutral gray (70% white + 30% black) instead of tint-shifted pink
+    let ringColor = [0.7, 0.7, 0.7];
+    dr.setSourceRGB(ringColor[0], ringColor[1], ringColor[2]);
+    dr.arc(cx, cy, r * 0.65, 0, TAU); dr.fill();   // increased scale from original
     dr.setSourceRGB(COL_DARK[0], COL_DARK[1], COL_DARK[2]);
-    dr.arc(cx, cy, r * PUPIL_DOT_SCALE, 0, TAU); dr.fill();
+    dr.arc(cx, cy, r * 0.24, 0, TAU); dr.fill();   // dot unchanged
     dr.restore();
 }
 
