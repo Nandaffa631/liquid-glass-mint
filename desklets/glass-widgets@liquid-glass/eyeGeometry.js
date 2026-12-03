@@ -6,8 +6,8 @@
 // specs — still smooth, still animated, still clipped-by-lid, still happy keyframes.
 //
 // Design space: 120 x 76, centre (60,50), half width 45, lid bulge AMP 26.
-// Layers (in order, exactly as the original): filled body, clipped pupil (dark iris, light
-// ring, dark dot), optional stroked upper lid (happy crescent/arch), then ornaments that
+// Layers (in order): filled body, clipped pupil (filled gray iris, thick gray ring, dark
+// dot), optional stroked upper lid (happy crescent/arch), then ornaments that
 // follow the sampled UPPER lid at every state: 3 spikes, 2 corner horns, 4 lashes.
 //
 // EYE_STYLE exports the reusable body style (colours, viewbox, lid maths, frame table,
