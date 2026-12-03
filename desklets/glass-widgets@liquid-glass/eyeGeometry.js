@@ -60,24 +60,24 @@ const ORN_STROKE_SWITCH = 0.5;    // use stroke_col for ornaments above this wid
 // Reduced: 3 centre spikes (kept), 2 corner horns, 4 lashes (was 6)
 const SPIKE_SPECS = [
     [0.5, 6, 15, 0],              // tall centre spike (reduced width from 8)
-    [0.30, 4, 6, 0],              // small spike left (reduced from 5)
-    [0.70, 4, 6, 0]               // small spike right (reduced from 5)
+    [0.35, 4, 6, 0],              // small spike left (inward from 0.30)
+    [0.65, 4, 6, 0]               // small spike right (inward from 0.70)
 ];
 
 const LASH_SPECS = [              // [side, x fraction, length, width, bend]
-    [-1, 0.15, 6.5, 0.8, 0.0],    // reduced from 7.5/0.8
-    [-1, 0.28, 5.5, 0.7, 0.0],    // reduced from 6.0/0.7 at 0.40
-    [+1, 0.68, 5.5, 0.7, 0.0],    // reduced from 0.79/6.0/0.7
-    [+1, 0.82, 6.5, 0.8, 0.0]     // reduced from 0.88/7.5/0.8
+    [-1, 0.25, 6.0, 0.8, 0.0],    // inward from 0.15: upper lash position
+    [-1, 0.38, 5.5, 0.7, 0.0],    // inward from 0.28: upper lash position
+    [+1, 0.62, 5.5, 0.7, 0.0],    // inward from 0.68: upper lash position
+    [+1, 0.75, 6.0, 0.8, 0.0]     // inward from 0.82: upper lash position
 ];
 
 const LASH_ROT_DEG = 38;          // lash direction = normal rotated 38 deg outward
 const LASH_STEPS = 5;             // reduced from 10: fewer taper samples, still smooth
 const LASH_WIDTH_SCALE = 2.0;     // draft passes wd * 2.0 into lash()
 
-const HORN_SIZE = 7;              // reduced from 9 at orn_scale 1
+const HORN_SIZE = 8;              // increased from 7 for better presence
 const HORN_BASE_INSET = 1.0;      // a = (x - side*1.0, y + 0.5)
-const HORN_BASE_OUTSET = 3.0;     // b = (x + side*3.0, y + 0.5) (reduced from 4.0)
+const HORN_BASE_OUTSET = 3.5;     // increased from 3.0 for wider base
 const HORN_BASE_Y = 0.5;
 const HORN_TIP_X = 0.75;          // tip = (x + side*size*0.75, y - size*1.55)
 const HORN_TIP_Y = 1.55;
