@@ -36,12 +36,18 @@ const COL_PINKLIGHT = [1.0, 0.82, 0.90];
 const COL_DARK = [0.05, 0.05, 0.07];
 
 // ===================== pupil =====================
-const PUPIL_IRIS_R = 13.5;        // dark iris radius = 13.5 * pupil
-const PUPIL_RING_SCALE = 0.52;    // light ring radius = r * 0.52
+const PUPIL_IRIS_R = 13.5;        // gray iris radius = 13.5 * pupil
+const PUPIL_RING_SCALE = 0.52;    // inner ring radius = r * 0.52
 const PUPIL_DOT_SCALE = 0.24;     // dark dot radius = r * 0.24
 const PUPIL_DRAW_MIN = 0.01;      // below this the pupil is skipped (draft)
 const PUPIL_OPEN_MIN = 0.6;       // blink scale at open=0 (0.8 at open=0.5)
 const PUPIL_OPEN_MAX = 1.0;       // blink scale at open=1 (draft blink0.5 target)
+// Gray iris look (restores a filled iris; thicker gray ring, not transparent/black)
+const PUPIL_GRAY = [0.62, 0.62, 0.66];        // filled iris disc
+const PUPIL_GRAY_RING = [0.74, 0.74, 0.78];   // thicker visible ring
+const PUPIL_RING_THICK = 0.20;                // ring stroke width = r * this (thick)
+const PUPIL_RING_R_SCALE = 0.72;              // ring sits this far out from centre
+const PUPIL_DOT_COLOR = [0.10, 0.10, 0.12];   // ~dark pupil dot
 
 // ===================== lid stroke =====================
 const STROKE_DRAW_MIN = 0.01;     // below this no lid stroke (draft)
@@ -64,15 +70,17 @@ const SPIKE_SPECS = [
     [0.65, 3, 5, 0]               // small spike right: finer, more subtle
 ];
 
+// Thicker, slightly curved lashes: the bend keeps them from looking like stiff rods and
+// lets them read as motion while the lid blinks/tracks. bend > 0 curls the mid outward.
 const LASH_SPECS = [              // [side, x fraction, length, width, bend]
-    [-1, 0.30, 5.0, 0.8, 0.0],    // upper outer lash: thicker
-    [-1, 0.50, 4.5, 0.7, 0.0],    // upper middle lash: thicker
-    [+1, 0.55, 4.5, 0.7, 0.0],    // upper middle lash (right): thicker
-    [+1, 0.75, 5.0, 0.8, 0.0]     // upper outer lash: thicker
+    [-1, 0.30, 5.6, 1.10, 0.9],   // upper outer lash: thicker + curved
+    [-1, 0.50, 5.0, 1.00, 0.8],   // upper middle lash: thicker + curved
+    [+1, 0.55, 5.0, 1.00, 0.8],   // upper middle lash (right): thicker + curved
+    [+1, 0.75, 5.6, 1.10, 0.9]    // upper outer lash: thicker + curved
 ];
 
-const LASH_ROT_DEG = 30;          // reduced from 38: less outward lean, softer look
-const LASH_STEPS = 5;             // reduced from 10: fewer taper samples, still smooth
+const LASH_ROT_DEG = 32;          // slightly more lean so curved tips sweep outward
+const LASH_STEPS = 8;             // smoother taper for the thicker, curved lashes
 const LASH_WIDTH_SCALE = 2.0;     // draft passes wd * 2.0 into lash()
 
 const HORN_SIZE = 6;              // smaller, more refined horns
@@ -309,8 +317,8 @@ function drawOrnaments(cr, up, color, strokeW, strokeCol, ornScale) {
 }
 
 // ===================== pupil =====================
-// Thicker gray iris ring + dark dot. Ring is visible through the lid curve;
-// no solid fill so the widget background shows through center.
+// Filled gray iris (transparent background rolled back) + thick gray ring + dark dot.
+// The disc fills the whole iris so the widget/(happy) background no longer shows through.
 function drawPupil(dr, hu, hl, tint, pupil, px, py) {
     if (!(pupil > PUPIL_DRAW_MIN)) return;
     let r = PUPIL_IRIS_R * pupil;
@@ -318,13 +326,16 @@ function drawPupil(dr, hu, hl, tint, pupil, px, py) {
     dr.save();
     bodyPath(dr, hu, hl);
     dr.clip();
-    // Thicker gray ring — scale up from original so it's clearly visible;
-    // neutral gray (70% white + 30% black) instead of tint-shifted pink
-    let ringColor = [0.7, 0.7, 0.7];
-    dr.setSourceRGB(ringColor[0], ringColor[1], ringColor[2]);
-    dr.arc(cx, cy, r * 0.65, 0, TAU); dr.fill();   // increased scale from original
-    dr.setSourceRGB(COL_DARK[0], COL_DARK[1], COL_DARK[2]);
-    dr.arc(cx, cy, r * 0.24, 0, TAU); dr.fill();   // dot unchanged
+    // 1) filled gray iris disc: restores an opaque background (no see-through centre)
+    dr.setSourceRGB(PUPIL_GRAY[0], PUPIL_GRAY[1], PUPIL_GRAY[2]);
+    dr.arc(cx, cy, r, 0, TAU); dr.fill();
+    // 2) thick light-gray ring for definition (stroke: thicker than a hairline)
+    dr.setSourceRGB(PUPIL_GRAY_RING[0], PUPIL_GRAY_RING[1], PUPIL_GRAY_RING[2]);
+    dr.setLineWidth(r * PUPIL_RING_THICK);
+    dr.arc(cx, cy, r * PUPIL_RING_R_SCALE, 0, TAU); dr.stroke();
+    // 3) dark pupil dot on top
+    dr.setSourceRGB(PUPIL_DOT_COLOR[0], PUPIL_DOT_COLOR[1], PUPIL_DOT_COLOR[2]);
+    dr.arc(cx, cy, r * PUPIL_DOT_SCALE, 0, TAU); dr.fill();
     dr.restore();
 }
 

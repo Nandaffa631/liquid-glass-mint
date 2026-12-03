@@ -1092,3 +1092,12 @@ Probe: `ministry-of-truth --classify "…"` prints `simple` or `complex: <reason
 - Finding: **1.7 GB = ~1.1 GB idle baseline + OmniRoute user service (~0.56 GB PSS)**; the current **5.9 GB** is Firefox/OpenCode/Claude/OBS, not the desktop. Cinnamon **290 MB RSS / 202 MB PSS**, HWM 294 MB (no leak), but **48.6% avg / 70% instant CPU** from the 25 fps desklet repaint + 60 fps menu eye; **4** `cinnamon --replace` restarts this boot. Ollama: **10 MB anon**, **2.56 GB reclaimable file cache**, no model loaded. Stage 26 trims hold; no zram; **684 MB** stale swap; PSI **0.00**.
 - **No fix applied:** every effective fix is either sudo (`drop_caches`, `swapoff/swapon`) or feature-disabling (disable `omniroute.service`, close Claude, reduce eye redraw, disable `glass-idle`), listed for approval in the report.
   - **Rollback:** `rm -f scripts/ram-report.sh` (no system changes to undo)
+
+## Iris + lash polish: filled gray iris, thicker curved lashes (minitru + menu angry) (local; rollback)
+
+- `eyeGeometry.js` `drawPupil`: **transparent centre rolled back** — now a **filled gray iris disc** (`PUPIL_GRAY`), a **thick gray ring** (`PUPIL_GRAY_RING`, stroke `r*PUPIL_RING_THICK`, at `r*PUPIL_RING_R_SCALE`) and a dark dot (`PUPIL_DOT_COLOR`). No more see-through/black-only look. Constants at top.
+- `eyeGeometry.js` `LASH_SPECS`: minitru lashes **thicker** (width 0.8/0.7 → 1.10/1.00) and **curved** (bend 0.9/0.8) so they read as motion, not stiff rods; `LASH_ROT_DEG` 30→32, `LASH_STEPS` 5→8 for smooth taper. Shared `lash()` drives both desklet and menu.
+- `extension.js` `ANGRY_LASHES`: angry (menu) lashes **thicker** (1.3/1.1/1.0 → 1.65/1.40/1.28); same curved `G.lash()` + smoother steps. Dynamic while the lid blinks/moves because roots follow the sampled upper lid.
+- **Animation untouched:** lid samples `[5,5,5,5,5]`, keyframes, blink timings, tracking, shake, state logic unchanged. Shared `eyeGeometry.js` synced byte-identical to desklet + extension (repo and installed).
+- Real cjs/Cairo render test: normal/gaze/blink/happy1-4, **0 exceptions** (`/tmp/opencode/look-out/*.png`). `diff -q` identical. node --check.
+  - **Rollback:** `git checkout -- desklets/glass-widgets@liquid-glass/eyeGeometry.js extensions/big-brother-eye@liquid-glass/extension.js`.
