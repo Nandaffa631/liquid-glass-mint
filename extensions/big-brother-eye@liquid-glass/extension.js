@@ -6,19 +6,18 @@
 //   - when the pointer stops moving it sweeps left and right like a surveillance camera;
 //     when the pointer moves again it blinks once, then smoothly looks at it (no snap);
 //   - the pupil dilates when the pointer comes near, and the eye narrows when you hover it;
-//   - clicking it gives an angry glare matching the sketch: a red-hot eye narrowing
-//     symmetrically, the upper lid dipping in the center towards the pupil (angry V/brow)
-//     while the outer corners stay higher, the lower lid rising, a small round pupil, and
-//     two long curved lash strokes sweeping up/out from each outer corner plus a short
-//     crease above the upper lid near each corner; no whole-eye tilt - and it holds that
-//     glare for as long as the menu stays open, then relaxes smoothly. The angry part reads
-//     as human-made hand-drawn ink: six lash strokes are NOT mirrored and each has its own
-//     constant tiny length/angle/lift, attach-point, curve and weight variation (nothing
-//     random, nothing per frame), crease strokes wobble slightly, ink passes taper a hair,
-//     and at full glare the contour has a hair of static asymmetry - all inside the 16 box;
+//   - clicking it gives an angry glare: four keyframes morph the upper lid down into an
+//     inverted V (the two lids share the pointed corners, one closed shape), the body fades
+//     white -> #e03020, and short tapered red lashes grow into a crown; the round pupil sits
+//     low and stays fully inside the narrowed aperture. The glare holds while the menu is
+//     open and reverses smoothly on close. No spikes or horns in this state;
 //   - tooltip: BIG BROTHER IS WATCHING YOU.
-// Drawn with Cairo in the panel's text colour, so it follows light/dark like the symbolic icon did.
-// The menu applet's own icon is kept and put back on disable.
+// Drawn with Cairo. The new renderer (drawMenuEye) uses the shared eyeGeometry.js 120x76
+// minitru body: normal = the minitru almond/pupil with no ornaments; menu open = four
+// angry keyframes morphing the upper lid into an inverted V, fading white -> #e03020 and
+// growing red tapered lashes; game detected = a 12-frame bored-lid cycle. drawEyeLegacy(a)
+// is the previous 16-unit drawing, kept as the fallback. The menu applet's own icon is kept
+// and put back on disable.
 //
 // Motion is time-based, not tick-based: the hover squint and the pupil ease with a time constant,
 // so they look the same whether the timer runs at 60 fps or at the idle rate. Blinks and the angry
@@ -27,12 +26,15 @@
 // Cost: one short timer; 60 fps only while something moves (squint, blink, pupil travel, glare),
 // 12 fps otherwise, and the drawing is skipped when nothing changed.
 
-const St = imports.gi.St;
+// Cinnamon imports are guarded so the pure drawing maths can be imported by the GJS test
+// harness (cjs) without a running Cinnamon shell. In Cinnamon all of these resolve.
 const GLib = imports.gi.GLib;
-const Clutter = imports.gi.Clutter;
-const Main = imports.ui.main;
-const AppletManager = imports.ui.appletManager;
-const Tooltips = imports.ui.tooltips;
+let St = null, Clutter = null, Main = null, AppletManager = null, Tooltips = null;
+try { St = imports.gi.St; } catch (e) {}
+try { Clutter = imports.gi.Clutter; } catch (e) {}
+try { Main = imports.ui.main; } catch (e) {}
+try { AppletManager = imports.ui.appletManager; } catch (e) {}
+try { Tooltips = imports.ui.tooltips; } catch (e) {}
 
 const MENU_UUID = 'menu@cinnamon.org';
 const TOOLTIP = 'BIG BROTHER IS WATCHING YOU';
@@ -43,30 +45,77 @@ const NEAR_PX = 110;            // pointer this close -> pupil dilates
 const HOVER_OPEN = 0.55;        // lid opening while hovered
 const PUPIL_TAU = 70;           // ms, pupil easing
 const LID_TAU = 125;            // ms, hover squint easing
-const ANGRY_ATTACK = 180;       // ms, ease into the glare (lid, brow, tint, pupil together)
+const ANGRY_ATTACK = 300;       // ms, ease into the glare (4 keyframes, smoothstep in/out)
 const ANGRY_HOLD = 300;         // ms a plain press keeps the glare before releasing
 const ANGRY_RELEASE = 300;      // ms, ease back out; a menu close starts the same release
-const ANGRY_OPEN = 0.32;        // lid opening at full glare: a symmetric squint (~0.30-0.35), never the closed-lid line
-const ANGRY_DIP = 1.9;          // upper-lid center dips this far towards the pupil at full glare (sketch angry V/brow)
-const ANGRY_PUPIL_SHRINK = 0.2; // pupil drawn ~0.8x at full glare; stays round
-const LASH_FADE_IN = 0.35;      // glare level where the corner lashes begin to fade in
+const ANGRY_OPEN = 0.32;        // legacy-only squint; the new renderer uses the angry keyframes
+const ANGRY_DIP = 1.9;          // legacy upper-lid centre dip (kept for drawEyeLegacy)
+const ANGRY_PUPIL_SHRINK = 0.2; // legacy pupil shrink (kept for drawEyeLegacy)
+const LASH_FADE_IN = 0.35;      // legacy lash fade-in (kept for drawEyeLegacy)
 const ANGRY_PUPIL_TAU = 45;     // ms, pupil easing at full glare
 // GameMode writes this while the gaming profile is on (glass-profile gaming). The sketch's
 // "Game detected" face is a bored, half-lidded eye that looks left and right every 30 s.
 const GAMING_STATE = GLib.get_home_dir() + '/.local/state/glass-profile/saved';
-const LAZY_OPEN = 0.52;         // lid opening of the bored eye
+const LAZY_OPEN = 1.0;          // the 12-frame lazy cycle supplies the squint; no extra base squint
 const LAZY_TAU = 480;           // ms, ease in/out of the bored face
 const LAZY_LOOK_MS = 30000;     // one left-right glance per 30 s
 const LAZY_SWEEP_MS = 6500;     // the glance itself
-const ACTIVE_PX = 170;          // net pointer travel over ACTIVE_WINDOW -> "actively moving"
-const ACTIVE_WINDOW = 1300;     // ms
+// Bored-eye lid cycle (1.0 = normal), exactly the approved 12-frame table. One cycle is
+// 6 s, i.e. 500 ms per frame, smoothly eased (ease-in-out) between neighbouring frames.
+const LAZY_CYCLE = [0.6, 0.5, 0.35, 0.2, 0.1, 0.02, 0.02, 0.1, 0.25, 0.4, 0.55, 0.6];
+const LAZY_CYCLE_MS = 6000;
+// "Really moved": net displacement over ~1 s, not per-tick jitter. Samples closer than
+// ACTIVE_JITTER px to the previous stored sample are ignored (jitter under 5 px), and a wake
+// needs > ACTIVE_PX net travel across at least ACTIVE_SPAN ms of the ACTIVE_WINDOW.
+const ACTIVE_PX = 120;          // net pointer travel over ACTIVE_WINDOW -> "actively moving"
+const ACTIVE_WINDOW = 1000;     // ms
+const ACTIVE_SPAN = 700;        // ms of history that must exist before a wake can fire
+const ACTIVE_JITTER = 5;        // px; smaller per-tick steps are treated as jitter
 const WAKE_MS = 8000;           // stay alert this long after real pointer movement
+// Angry menu eye: white -> #e03020, four designed keyframes, no spikes/horns, red lashes.
+const MENU_RED = [0.8784, 0.1882, 0.1255];   // #e03020
+const ANGRY_KEYS = [
+    // du/dl = upper/lower apex below CY (design units). red = white->#e03020 mix,
+    // pupil = multiplier on the normal pupil scale, lash = lash growth 0..1.
+    { du:  6, dl: 26, red: 0.00, pupil: 1.000, lash: 0.00 },  // 1 normal almond
+    { du:  6, dl: 26, red: 0.15, pupil: 1.050, lash: 0.00 },  // 2 inverted-V upper lid
+    { du:  9, dl: 24, red: 0.60, pupil: 0.700, lash: 0.55 },  // 3 narrow + short lashes
+    { du: 12, dl: 25, red: 1.00, pupil: 0.526, lash: 1.00 }   // 4 very narrow, red crown
+];
+// [side, x fraction, length, width, bend]; side -1/+1 sweeps outward, 0 points straight up.
+// The bend lifts the middle of each tapered lash so the crown reads as lashes, not spikes.
+const ANGRY_LASHES = [
+    [-1, 0.12, 8.0, 1.3, 1.4],
+    [-1, 0.25, 7.0, 1.1, 1.2],
+    [-1, 0.38, 6.0, 1.0, 1.0],
+    [ 0, 0.50, 7.5, 1.3, 1.4],
+    [+1, 0.62, 6.0, 1.0, 1.0],
+    [+1, 0.75, 7.0, 1.1, 1.2],
+    [+1, 0.88, 8.0, 1.3, 1.4]
+];
 
 let applet = null, box = null, area = null, savedIcon = null, savedTooltip = null;
 let timerId = 0, repaintId = 0;
 let menuObj = null, menuSignalId = 0;
 let tip = null;                 // applet tooltip, patched for the glass pop-in/out animation
 let st = null;
+let extensionDir = null;        // metadata.path, set in init()
+let _eyeGeom = undefined;       // cached eyeGeometry module or null
+let _eyeGeomLogged = false;     // one-shot legacy fallback log
+
+// Cinnamon local-file import, exactly like the desklet: add this extension's directory to
+// the module search path, then `imports` the pure module. No Cinnamon dependency lives in
+// eyeGeometry.js, so the same file is shared byte-for-byte with the desklet.
+function eyeGeomLoad() {
+    if (_eyeGeom !== undefined) return _eyeGeom;
+    try {
+        let base = extensionDir || (GLib.get_home_dir() +
+                   '/.local/share/cinnamon/extensions/big-brother-eye@liquid-glass');
+        imports.searchPath.push(base);
+        _eyeGeom = imports.eyeGeometry || imports['eye-geometry'];
+    } catch (e) { _eyeGeom = null; }
+    return _eyeGeom;
+}
 
 function rnd(a, b) { return a + Math.random() * (b - a); }
 
@@ -98,6 +147,8 @@ function newState() {
         // "Game detected": a bored, half-lidded eye that looks left and right every 30 s and
         // snaps back to the watching eye when the menu opens or the pointer really moves.
         gaming: false, lazy: 0, lazyTarget: 0, lazyT0: t, wasLazy: false,
+        lazyCycle: 1, lazyCycleT0: t,   // 12-frame bored-lid cycle, 1 = normal
+        blink: 1,                       // last blink multiplier (the new renderer needs it raw)
         nextGameCheck: t + 1200, wakeUntil: 0, track: [],
         lastTick: t,
         fg: [0.9, 0.9, 0.9, 1],
@@ -265,6 +316,8 @@ function onMenuOpenChanged(menu, isOpen) {
         st.menuOpen = true;
         st.blinkT0 = 0;
         st.resumeLook = false;
+        st.lazy = 0;                // the angry menu eye is never bored
+        st.lazyTarget = 0;
         st.nextBlink = now() + rnd(5000, 8000);
         if (st.glareTo !== 1) glareRamp(1, ANGRY_ATTACK);   // continues, never jumps
     } else {
@@ -426,68 +479,296 @@ function angryLashes(cr, mix, er, eg, eb, ea) {
     }
 }
 
-function draw(a) {
-    let cr = a.get_context();
-    let [w, h] = a.get_surface_size();
-    let s = Math.min(w, h) / 16;
+// ---------------------------------------------------------------------------------------
+// NEW menu-eye renderer (Job 3). Uses the shared eyeGeometry module for the minitru body,
+// pupil radii and tapered lash style. Pure Cairo; no Cinnamon objects, so the GJS test
+// harness can call drawMenuEye(cr, w, h, state, G) directly.
+// ---------------------------------------------------------------------------------------
+
+function menuLerp(a, b, t) { return a + (b - a) * t; }
+
+// 4 designed angry keyframes, sampled by the glare envelope (0..1). The envelope is already
+// smoothstep/ease-in-out; between keys the params interpolate linearly so the four designed
+// shapes are hit exactly at glare 0, 1/3, 2/3 and 1.
+function angryParams(glare, G) {
+    let h = clamp01(glare);
+    let pos = h * (ANGRY_KEYS.length - 1);
+    let i = Math.min(ANGRY_KEYS.length - 2, Math.floor(pos));
+    let k = pos - i;
+    let a = ANGRY_KEYS[i], b = ANGRY_KEYS[i + 1];
+    return {
+        du: menuLerp(a.du, b.du, k),
+        dl: menuLerp(a.dl, b.dl, k),
+        red: menuLerp(a.red, b.red, k),
+        pupil: menuLerp(a.pupil, b.pupil, k),
+        lash: menuLerp(a.lash, b.lash, k)
+    };
+}
+
+// Nearest sample y on a lid polyline at x (same sampling as the module).
+function lidYAt(G, pts, x) { return G.atX(pts, x)[0][1]; }
+
+// Blended body outline. v = 0 is the exact minitru almond (sampled from the module's own
+// two cubics); v = 1 is the angry shape: an inverted-V upper lid (straight slants from the
+// two shared corners down to the centre) and a parabolic lower lid. Both share the same
+// two pointed corner points, so the body is always one closed shape with no gaps.
+function menuBodyArrays(G, hu, hl, du, dl, v) {
+    let S = G.EYE_STYLE;
+    let up = G.lidSamples(hu, -1);
+    let lo = G.lidSamples(hl, +1);
+    let x0 = S.CX - S.HW, x1 = S.CX + S.HW;
+    let outU = [], outL = [];
+    for (let i = 0; i < up.length; i++) {
+        let x = up[i][0];
+        let yv = x <= S.CX
+            ? S.CY + du * (x - x0) / (S.CX - x0)
+            : S.CY + du * (x1 - x) / (x1 - S.CX);
+        outU.push([x, up[i][1] + (yv - up[i][1]) * v]);
+        let xl = lo[i][0];
+        let t = (xl - S.CX) / S.HW;
+        let ylv = S.CY + dl * (1 - t * t);
+        outL.push([xl, lo[i][1] + (ylv - lo[i][1]) * v]);
+    }
+    return { up: outU, lo: outL };
+}
+
+function menuBodyPath(G, cr, arr) {
+    let up = arr.up, lo = arr.lo;
+    cr.newPath();
+    cr.moveTo(up[0][0], up[0][1]);
+    for (let i = 1; i < up.length; i++) cr.lineTo(up[i][0], up[i][1]);
+    for (let i = lo.length - 1; i >= 0; i--) cr.lineTo(lo[i][0], lo[i][1]);
+    cr.closePath();
+}
+
+// Clamp/shrink the pupil so the whole circle stays inside the (possibly narrow) aperture.
+// Returns [cx, cy, r].
+function fitPupil(G, arr, cx, cy, r) {
+    let S = G.EYE_STYLE;
+    let up = arr.up, lo = arr.lo;
+    let maxH = 0;
+    for (let i = 0; i < up.length; i++) maxH = Math.max(maxH, lo[i][1] - up[i][1]);
+    let rMax = Math.max(0.5, (maxH - 2) / 2);
+    if (r > rMax) r = rMax;
+    // horizontal clamp: keep the circle inside the pointed corners
+    let xmin = S.CX - S.HW + r + 1, xmax = S.CX + S.HW - r - 1;
+    cx = Math.max(xmin, Math.min(xmax, cx));
+    // find the x range where the aperture is tall enough for the circle
+    let left = null, right = null;
+    for (let i = 0; i < up.length; i++) {
+        let x = up[i][0];
+        if (x < S.CX - S.HW || x > S.CX + S.HW) continue;
+        if (lo[i][1] - up[i][1] >= 2 * r + 2) {
+            if (left === null) left = x;
+            right = x;
+        }
+    }
+    if (left !== null) cx = Math.max(left, Math.min(right, cx));
+    // vertical clamp at cx and at the circle's left/right edges
+    let uy = lidYAt(G, up, cx), ly = lidYAt(G, lo, cx);
+    let top = Math.max(uy + r + 0.5,
+                       lidYAt(G, up, cx - r) + 0.5,
+                       lidYAt(G, up, cx + r) + 0.5);
+    let bot = Math.min(ly - r - 0.5,
+                       lidYAt(G, lo, cx - r) - 0.5,
+                       lidYAt(G, lo, cx + r) - 0.5);
+    if (bot < top) cy = (uy + ly) / 2;
+    else cy = Math.max(top, Math.min(bot, cy));
+    return [cx, cy, r];
+}
+
+// Pupil clipped by the blended body; uses EYE_STYLE's iris/ring/dot radii and colours.
+function drawMenuPupil(cr, G, arr, pr, px, py) {
+    let S = G.EYE_STYLE;
+    if (!(pr > 0.01)) return;
+    let r = S.PUPIL_IRIS_R * pr;
+    let cx = S.CX + px, cy = S.CY + py;
     cr.save();
-    cr.translate((w - 16 * s) / 2, (h - 16 * s) / 2);
-    cr.scale(s, s);
-    let [r, g, b, al] = st.fg || fgColor();
-    // 0 = normal, 1 = full angry glare. Blend towards red instead of switching to it so
-    // the attack, the release and a menu hold all stay smooth.
-    let mix = clamp01(st.glare !== undefined ? st.glare : st.tilt);
-    let er = r + (1.00 - r) * mix, eg = g + (0.16 - g) * mix, eb = b + (0.06 - b) * mix;
-    let ea = al + (Math.max(al, 0.95) - al) * mix;
-    cr.setSourceRGBA(er, eg, eb, ea);
-    if (st.open < 0.14) {
-        // closed: a lid line with a slight downward curve
+    menuBodyPath(G, cr, arr);
+    cr.clip();
+    cr.setSourceRGB(S.DARK[0], S.DARK[1], S.DARK[2]);
+    cr.arc(cx, cy, r, 0, Math.PI * 2); cr.fill();
+    cr.setSourceRGB(S.WHITE[0], S.WHITE[1], S.WHITE[2]);   // no pink in the menu eye
+    cr.arc(cx, cy, r * S.PUPIL_RING_SCALE, 0, Math.PI * 2); cr.fill();
+    cr.setSourceRGB(S.DARK[0], S.DARK[1], S.DARK[2]);
+    cr.arc(cx, cy, r * S.PUPIL_DOT_SCALE, 0, Math.PI * 2); cr.fill();
+    cr.restore();
+}
+
+// One angry lash: same tapered quadratic as minitru's lash(), but the normal is forced
+// straight up and the side sweeps it outward, so the crown stays sharp on the inverted-V lid.
+function angryLash(cr, G, up, side, frac, len, wid, bend) {
+    let S = G.EYE_STYLE;
+    let x = S.CX - S.HW + frac * 2 * S.HW;
+    let p = G.atX(up, x)[0];
+    G.lash(cr, p, [0, -1], [1, 0], side, len, wid, bend);
+}
+
+function drawMenuEye(cr, w, h, s, G) {
+    if (!G || !G.EYE_STYLE || typeof G.lash !== 'function' ||
+        typeof G.lidSamples !== 'function' || typeof G.atX !== 'function' ||
+        typeof G.lidPath !== 'function' || typeof G.mixRgb !== 'function')
+        throw new Error('eyeGeometry unavailable');
+    if (!s) return;
+    let S = G.EYE_STYLE;
+    let glare = clamp01(s.glare !== undefined ? s.glare : (s.tilt || 0));
+    let lazy = clamp01(s.lazy || 0);
+    let baseOpen = clamp01(s.baseOpen == null ? 1 : s.baseOpen);
+    let blink = clamp01(s.blink == null ? 1 : s.blink);
+    let cycle = s.lazyCycle == null ? 1 : s.lazyCycle;
+    let px = (s.px || 0) * (S.VW / 16);       // 16-unit state -> 120-unit design space
+    let py = (s.py || 0) * (S.VW / 16);
+    let pupilBase = (s.pupil == null ? 1.5 : s.pupil) / 1.5;
+
+    let K = angryParams(glare, G);
+    // lazy cycle only while bored; glare fades it out (menu eye is never bored)
+    let lazyOpen = 1 + (cycle - 1) * lazy * (1 - glare);
+    let open = baseOpen * blink * lazyOpen;
+    // v morphs the almond into the angry inverted-V body by glare 1/3, so keyframe 2 is
+    // exact while glare 0 still honours blink/hover/lazy.
+    let v = smooth(clamp01(glare * 3));
+    let hu = S.AMP * open, hl = S.AMP * open;
+    let arr = menuBodyArrays(G, hu, hl, K.du, K.dl, v);
+
+    let white = S.WHITE, red = MENU_RED;
+    let col = G.mixRgb(white, red, K.red);
+    let lashCol = G.mixRgb(col, red, 0.5);
+
+    // viewbox 120x76, aspect preserved and centred (same convention as the desklet)
+    let scale = Math.min(w / S.VW, h / S.VH);
+    if (!(scale > 0)) scale = 1;
+    let ox = (w - S.VW * scale) / 2;
+    let oy = (h - S.VH * scale) / 2;
+
+    cr.save();
+    cr.translate(ox, oy);
+    cr.scale(scale, scale);
+
+    let closed = open < 0.14 && glare < 0.05;
+    if (closed) {
+        // blink / lazy trough: a single lid line, slight downward curve
+        cr.setSourceRGB(col[0], col[1], col[2]);
         cr.setLineWidth(1.5);
-        cr.setLineCap(1);   // ROUND
-        cr.moveTo(1.4, 8);
-        cr.curveTo(5, 9.6, 11, 9.6, 14.6, 8);
+        cr.setLineCap(1);
+        cr.setLineJoin(1);
+        G.lidPath(cr, -1.5, -1);
         cr.stroke();
     } else {
-        cr.save();
-        // No whole-eye rotation/tilt: the angry shape is symmetric; narrowing comes from
-        // the reduced lid opening (see ANGRY_OPEN) plus the angry upper-lid dip in eyeShape.
-        if (mix > 0.02) {
-            // hot halo, so the glare reads as a glow rather than recoloured panel text
-            eyeShape(cr, st.open, mix);
-            cr.setSourceRGBA(er, eg, eb, 0.40 * ea * mix);
-            cr.setLineWidth(1.6);
-            cr.stroke();
-            cr.newPath();
-        }
-        eyeShape(cr, st.open, mix);
-        cr.clip();
-        cr.setSourceRGBA(er, eg, eb, ea);
-        cr.paint();                                     // the eye white
-        // The normal ring and pupil are always drawn underneath, so the angry overlay can
-        // simply fade in and out without a colour pop at the ends of the glare.
-        let cx = 8 + st.px, cy = 8 + st.py;
-        // ~0.8x at full glare; the pupil stays round, tracks px/py, and is partly covered
-        // by the narrowed lids (clip follows eyeShape).
-        let pupilR = st.pupil * (1 - ANGRY_PUPIL_SHRINK * mix);
-        cr.setOperator(0);                              // CLEAR: cut the iris ring
-        cr.arc(cx, cy, 3.1, 0, 2 * Math.PI);
+        // body: one closed shape, upper and lower lids share the two pointed corners
+        menuBodyPath(G, cr, arr);
+        cr.setSourceRGB(col[0], col[1], col[2]);
         cr.fill();
-        cr.setOperator(2);                              // OVER
-        if (mix > 0.02) {
-            // angry: a deep-red round iris under the pupil (no slit)
-            cr.setSourceRGBA(0.34 * er, 0.05, 0.03, ea * mix);
-            cr.arc(cx, cy, 3.1, 0, 2 * Math.PI);
-            cr.fill();
+
+        // pupil: clean circle, shrunk/clamped fully inside the aperture, sitting low in the V
+        let normalPupil = pupilBase * menuLerp(0.6, 1.0, open);
+        let pr = normalPupil * K.pupil;
+        let r = S.PUPIL_IRIS_R * pr;
+        let fit = fitPupil(G, arr, S.CX + px, S.CY + py, r);
+        let cx = fit[0], cy = fit[1];
+        r = fit[2];
+        drawMenuPupil(cr, G, arr, r / S.PUPIL_IRIS_R, cx - S.CX, cy - S.CY);
+
+        // angry lashes: tapered like minitru, short and jagged at keyframe 3, a full red
+        // crown at keyframe 4. Drawn outside the clip, rooted on the blended upper lid.
+        if (K.lash > 0.001) {
+            cr.setSourceRGB(lashCol[0], lashCol[1], lashCol[2]);
+            for (let i = 0; i < ANGRY_LASHES.length; i++) {
+                let L = ANGRY_LASHES[i];
+                let len = L[2] * K.lash;
+                if (len < 0.4) continue;
+                angryLash(cr, G, arr.up, L[0], L[1], len, L[3] * (0.65 + 0.35 * K.lash), L[4]);
+            }
         }
-        cr.setSourceRGBA(r, g, b, al);                  // the pupil: round, on top
-        cr.arc(cx, cy, pupilR, 0, 2 * Math.PI);
-        cr.fill();
-        cr.restore();                                   // back to the 16-unit space, unclipped
-        // Angry corner lashes fade in with glare; drawn outside the clip, nothing rotates.
-        angryLashes(cr, mix, er, eg, eb, ea);
     }
     cr.restore();
-    cr.$dispose();
+}
+
+// Old drawing, kept verbatim as the fallback. Wrapped so a failure here can never escape.
+function drawEyeLegacy(a) {
+    try {
+        let cr = a.get_context();
+        let [w, h] = a.get_surface_size();
+        let s = Math.min(w, h) / 16;
+        cr.save();
+        cr.translate((w - 16 * s) / 2, (h - 16 * s) / 2);
+        cr.scale(s, s);
+        let [r, g, b, al] = st.fg || fgColor();
+        // 0 = normal, 1 = full angry glare. Blend towards red instead of switching to it so
+        // the attack, the release and a menu hold all stay smooth.
+        let mix = clamp01(st.glare !== undefined ? st.glare : st.tilt);
+        let er = r + (1.00 - r) * mix, eg = g + (0.16 - g) * mix, eb = b + (0.06 - b) * mix;
+        let ea = al + (Math.max(al, 0.95) - al) * mix;
+        cr.setSourceRGBA(er, eg, eb, ea);
+        if (st.open < 0.14) {
+            // closed: a lid line with a slight downward curve
+            cr.setLineWidth(1.5);
+            cr.setLineCap(1);   // ROUND
+            cr.moveTo(1.4, 8);
+            cr.curveTo(5, 9.6, 11, 9.6, 14.6, 8);
+            cr.stroke();
+        } else {
+            cr.save();
+            // No whole-eye rotation/tilt: the angry shape is symmetric; narrowing comes from
+            // the reduced lid opening (see ANGRY_OPEN) plus the angry upper-lid dip in eyeShape.
+            if (mix > 0.02) {
+                // hot halo, so the glare reads as a glow rather than recoloured panel text
+                eyeShape(cr, st.open, mix);
+                cr.setSourceRGBA(er, eg, eb, 0.40 * ea * mix);
+                cr.setLineWidth(1.6);
+                cr.stroke();
+                cr.newPath();
+            }
+            eyeShape(cr, st.open, mix);
+            cr.clip();
+            cr.setSourceRGBA(er, eg, eb, ea);
+            cr.paint();                                     // the eye white
+            // The normal ring and pupil are always drawn underneath, so the angry overlay can
+            // simply fade in and out without a colour pop at the ends of the glare.
+            let cx = 8 + st.px, cy = 8 + st.py;
+            // ~0.8x at full glare; the pupil stays round, tracks px/py, and is partly covered
+            // by the narrowed lids (clip follows eyeShape).
+            let pupilR = st.pupil * (1 - ANGRY_PUPIL_SHRINK * mix);
+            cr.setOperator(0);                              // CLEAR: cut the iris ring
+            cr.arc(cx, cy, 3.1, 0, 2 * Math.PI);
+            cr.fill();
+            cr.setOperator(2);                              // OVER
+            if (mix > 0.02) {
+                // angry: a deep-red round iris under the pupil (no slit)
+                cr.setSourceRGBA(0.34 * er, 0.05, 0.03, ea * mix);
+                cr.arc(cx, cy, 3.1, 0, 2 * Math.PI);
+                cr.fill();
+            }
+            cr.setSourceRGBA(r, g, b, al);                  // the pupil: round, on top
+            cr.arc(cx, cy, pupilR, 0, 2 * Math.PI);
+            cr.fill();
+            cr.restore();                                   // back to the 16-unit space, unclipped
+            // Angry corner lashes fade in with glare; drawn outside the clip, nothing rotates.
+            angryLashes(cr, mix, er, eg, eb, ea);
+        }
+        cr.restore();
+        cr.$dispose();
+    } catch (e) {
+        // The fallback must never throw out of a repaint; draw() already logged once.
+    }
+}
+
+// New renderer first; on ANY error fall back to the old drawing and log once.
+function draw(a) {
+    let cr = null;
+    try {
+        let G = eyeGeomLoad();
+        cr = a.get_context();
+        let [w, h] = a.get_surface_size();
+        drawMenuEye(cr, w, h, st, G);
+        if (cr.$dispose) cr.$dispose();
+    } catch (e) {
+        if (cr && cr.$dispose) { try { cr.$dispose(); } catch (_) {} }
+        if (!_eyeGeomLogged) {
+            _eyeGeomLogged = true;
+            try { global.logError('menu eye: using legacy, reason: ' + e); } catch (_) {}
+        }
+        drawEyeLegacy(a);
+    }
 }
 
 function tick() {
@@ -514,7 +795,17 @@ function blinkFactor(bt, lazy) {
     return 1;
 }
 
-// The glare envelope is a single time-based ramp (see glareRamp): 180 ms in, hold while the
+// 12-frame bored-lid cycle. `ms` is the time since the lazy face started; the table wraps
+// 12 -> 1 (0.6 -> 0.6, so no jump) and every 500 ms segment is eased in/out.
+function lazyCycleAt(ms) {
+    let n = LAZY_CYCLE.length;
+    let pos = (Math.max(0, ms || 0) % LAZY_CYCLE_MS) / LAZY_CYCLE_MS * n;
+    let i = Math.floor(pos) % n;
+    let k = smooth(pos - Math.floor(pos));
+    return LAZY_CYCLE[i] + (LAZY_CYCLE[(i + 1) % n] - LAZY_CYCLE[i]) * k;
+}
+
+// The glare envelope is a single time-based ramp (see glareRamp): 300 ms in, hold while the
 // menu is up (or ~300 ms for a plain press), then 300 ms out. Nothing switches instantly.
 function step() {
     if (!hook()) { timerId = GLib.timeout_add(GLib.PRIORITY_LOW, 1000, tick); return GLib.SOURCE_REMOVE; }
@@ -531,14 +822,20 @@ function step() {
         st.gaming = GLib.file_test(GAMING_STATE, GLib.FileTest.EXISTS);
     }
 
-    // Real pointer travel (not jitter): compare the current position with where it was about
-    // 1.3 s ago. Jittering back and forth has a small net displacement and does not wake it.
-    st.track.push([t, x, y]);
+    // Real pointer travel (not jitter): keep ~1 s of samples, ignore sub-5 px steps, and wake
+    // only on > ACTIVE_PX net displacement after ACTIVE_SPAN ms. Back-and-forth jitter has a
+    // small net displacement; a fresh baseline is forced once per ACTIVE_WINDOW so a slow
+    // drift cannot accumulate against a stale sample.
+    let lastTrack = st.track.length ? st.track[st.track.length - 1] : null;
+    let stepPx = lastTrack ? Math.hypot(x - lastTrack[1], y - lastTrack[2]) : Infinity;
+    if (!lastTrack || stepPx >= ACTIVE_JITTER || t - lastTrack[0] >= ACTIVE_WINDOW)
+        st.track.push([t, x, y]);
     while (st.track.length > 2 && t - st.track[0][0] > ACTIVE_WINDOW) st.track.shift();
     if (st.track.length > 1) {
         let [t0, x0, y0] = st.track[0];
-        if (t - t0 >= ACTIVE_WINDOW * 0.6 && Math.hypot(x - x0, y - y0) > ACTIVE_PX) {
+        if (t - t0 >= ACTIVE_SPAN && Math.hypot(x - x0, y - y0) > ACTIVE_PX) {
             st.wakeUntil = t + WAKE_MS;
+            if (st.lazy > 0) st.lazy = 0;        // spec: back to normal immediately on a real move
         }
     }
 
@@ -559,10 +856,12 @@ function step() {
     let lazyWanted = st.gaming && !st.menuOpen && !glaring && t > st.wakeUntil;
     if (lazyWanted && !st.wasLazy) {
         st.lazyT0 = t;
+        st.lazyCycleT0 = t;
         st.nextBlink = t + rnd(500, 1200);       // a tired blink soon after the game starts
     }
     st.lazyTarget = lazyWanted ? 1 : 0;
     st.lazy += (st.lazyTarget - st.lazy) * (1 - Math.exp(-dt / LAZY_TAU));
+    st.lazyCycle = lazyCycleAt(t - st.lazyCycleT0);
     if (st.wasLazy && !lazyWanted) {
         // Waking up: blink once, then look at the pointer (the same trick as the idle sweep).
         if (!st.blinkT0 && !glaring && !st.menuOpen) st.blinkT0 = t;
@@ -657,12 +956,15 @@ function step() {
     baseTarget += (LAZY_OPEN - baseTarget) * st.lazy;
     st.baseOpen += (baseTarget - st.baseOpen) * kl;
     st.tilt = st.glare;
-    // Blend the lid towards a hard squint, independent of hover, and never down to the
-    // closed-lid line (open < 0.14 would just look like a blink).
-    st.open = blink * (st.baseOpen + (ANGRY_OPEN - st.baseOpen) * st.glare) * (1 - 0.05 * st.lazy);
+    st.blink = blink;
+    // The 12-frame lazy cycle supplies the bored squint; fade it out with the angry glare so
+    // the menu eye never inherits it. open < 0.14 is a closed-lid line in both renderers.
+    let lazyOpen = 1 + (st.lazyCycle - 1) * st.lazy * (1 - st.glare);
+    st.open = blink * (st.baseOpen + (ANGRY_OPEN - st.baseOpen) * st.glare) * lazyOpen;
     st.fg = fgColor();
 
     let key = [st.px.toFixed(2), st.py.toFixed(2), st.pupil.toFixed(2), st.open.toFixed(2),
+               st.blink.toFixed(2), st.baseOpen.toFixed(2), st.lazyCycle.toFixed(2),
                st.tilt.toFixed(2), st.lazy.toFixed(2), st.fg.join()].join('|');
     let moving = key !== st.drawn || st.blinkT0 || st.glareT0;
     if (key !== st.drawn) { st.drawn = key; area.queue_repaint(); }
@@ -670,7 +972,9 @@ function step() {
     return GLib.SOURCE_REMOVE;
 }
 
-function init(metadata) {}
+function init(metadata) {
+    extensionDir = metadata && metadata.path ? metadata.path : null;
+}
 
 function enable() {
     st = newState();
