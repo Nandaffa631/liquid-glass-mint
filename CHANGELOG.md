@@ -1064,3 +1064,10 @@ Probe: `ministry-of-truth --classify "…"` prints `simple` or `complex: <reason
 - **Animation untouched:** `desklet.js` unchanged; blink/happy timing, shake, tracking math and state logic identical (`TRACK_MAX_H_RATIO=1.000000`, `TRACK_MAX_V_RATIO=1.000000`); body still matches the menu eye (`BODY_HEIGHT_RATIO=1.0000`, `BODY_WIDTH_RATIO=1.0000`).
 - Verified with real GJS (`cjs`, `imports.cairo`, not node): normal, h1-h4, blink 0.5 and an 8-frame h2->h4 strip at **8x** and **20 px** tall -- **14 PNGs, 0 exceptions**; 37-draw sweep, 0 exceptions. Output: `/tmp/opencode/look-v4/`.
   - **Rollback:** `git checkout -- desklets/glass-widgets@liquid-glass/eyeGeometry.js`; reinstall the previous installed copy.
+
+## Ministry of Truth: minitru clerk persona (2026-12-03; local; rollback)
+
+- `apps/ministry-of-truth/ministry-of-truth` (766 lines): replaced the old "casual assistant" `SYSTEM` persona with the approved minitru clerk persona (Ministry of Truth, deadpan, records stop in the past, 1-3 sentences, no em dashes, old-school emoticons). The app-level rules are unchanged: small code snippets allowed, no multi-file/project work, no `[[ESCALATE]]` marker. `COMPLEX_RE` and the hidden `\n(reply in English)` user suffix are untouched; the default `'temperature'` stays 0.6.
+- Mirrored to `~/.local/bin/ministry-of-truth`; `diff -q` identical; `py_compile` 0. Exactly one `SYSTEM`; old persona text count 0.
+- Note: the live user config `~/.config/ministry-of-truth/config.json` sets `"temperature": 0.3`, which overrides the app's 0.6 default. Not changed in this commit.
+  - **Rollback:** `git checkout -- apps/ministry-of-truth/ministry-of-truth && cp apps/ministry-of-truth/ministry-of-truth ~/.local/bin/ministry-of-truth`
