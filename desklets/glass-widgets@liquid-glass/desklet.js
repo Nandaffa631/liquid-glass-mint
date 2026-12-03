@@ -490,7 +490,7 @@ class GlassWidgets extends Desklet.Desklet {
             st.shakeR = Math.sin(t / 110) * 0.03 * st.happy;
 
             st.open = Math.max(0, Math.min(1,
-                (1 - 0.26 * st.hover) * (1 - 0.72 * st.glare))) * blink;
+                (1 - 0.12 * st.hover) * (1 - 0.72 * st.glare))) * blink;
             st.open *= (1 - 0.90 * st.happy);
             area.queue_repaint();
         } catch (e) {
@@ -508,10 +508,11 @@ class GlassWidgets extends Desklet.Desklet {
             if (!G || !kf || typeof G.drawMinitruEye !== 'function' || !kf.frames || !kf.frames.length)
                 return this.drawEyeLegacy(a);
             let cr = a.get_context(); let [w, h] = a.get_surface_size();
-            // 120x76 viewbox, aspect-preserving and centred in the 38x38 tile (never stretched).
-            let vw = G.EYE_STYLE ? G.EYE_STYLE.VW : 120;
-            let vh = G.EYE_STYLE ? G.EYE_STYLE.VH : 76;
-            let scale = Math.min(w / vw, h / vh); if (!(scale > 0)) scale = 1;
+            // Fit the full ink (body + horns/lashes) to the tile, then centre the *body* on
+            // (EYE_CX, EYE_CY). Fitting the 120x76 viewbox instead left the body ~4 px low.
+            let fitW = G.EYE_STYLE ? G.EYE_STYLE.INK_W : 106;
+            let fitH = G.EYE_STYLE ? G.EYE_STYLE.INK_H : 70;
+            let scale = Math.min(w / fitW, h / fitH); if (!(scale > 0)) scale = 1;
             let happy = st ? G.clamp01(st.happy || 0) : 0;
             let open = st ? G.clamp01(st.open == null ? 1 : st.open) : 1;
             let cx = w / 2, cy = h / 2;
@@ -519,7 +520,8 @@ class GlassWidgets extends Desklet.Desklet {
             // SHAKE offset: translate/rotate before drawing (only while happy/answering)
             if (st && happy > 0.001) { cr.translate(st.shakeX || 0, st.shakeY || 0); cr.translate(cx, cy); cr.rotate(st.shakeR || 0); cr.translate(-cx, -cy); }
             G.drawMinitruEye(cr, kf.frames, { scaleX: scale, scaleY: scale,
-                                              ox: (w - vw * scale) / 2, oy: (h - vh * scale) / 2,
+                                              ox: cx - (G.EYE_STYLE ? G.EYE_STYLE.CX : 60) * scale,
+                                              oy: cy - (G.EYE_STYLE ? G.EYE_STYLE.CY : 50) * scale,
                                               gazeX: st ? (st.gazeX || 0) : 0, gazeY: st ? (st.gazeY || 0) : 0,
                                               happy: happy, open: open,
                                               drawPupil: !(st && happy > 0.5 && open < 0.14) });

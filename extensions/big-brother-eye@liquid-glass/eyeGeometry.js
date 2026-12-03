@@ -1,15 +1,14 @@
 // eyeGeometry.js — pure Cairo eye geometry for the Ministry of Truth "minitru" eye.
 // NO Cinnamon imports: this file can be unit-tested standalone (cjs + imports.cairo).
 //
-// Faithful GJS port of the approved PyCairo draft
-// (/home/nandaffa/Downloads/minitru_eye_draft.py, 213 lines). The draft is the source of
-// truth: same 120x76 viewbox, same two-cubic lids, same body/pupil/ornament layers, same
-// frame table. Animation timing and state live in desklet.js; this module only draws.
+// Simplified GJS port: distilling the original draft to fewer details but same
+// elegant shape & movement. Fewer lid samples, fewer lashes, leaner ornament
+// specs — still smooth, still animated, still clipped-by-lid, still happy keyframes.
 //
 // Design space: 120 x 76, centre (60,50), half width 45, lid bulge AMP 26.
-// Layers (in order, exactly as the draft): filled body, clipped pupil (dark iris, light
-// ring, dark dot), optional stroked upper lid (happy crescent/arch), then ornaments that
-// follow the sampled UPPER lid at every state: 3 spikes, 2 corner horns, 6 lashes.
+// Layers (in order): filled body, clipped pupil (filled gray iris, thick gray ring, dark
+// dot), optional stroked upper lid (happy crescent/arch), then ornaments that
+// follow the sampled UPPER lid at every state: 3 spikes, 2 corner horns, 4 lashes.
 //
 // EYE_STYLE exports the reusable body style (colours, viewbox, lid maths, frame table,
 // pupil + stroke numbers) so the menu-eye extension can draw the same body.
@@ -21,11 +20,17 @@ const EYE_CX = 60;                // centre x
 const EYE_CY = 50;                // centre y
 const EYE_HW = 45;                // half width (pointed corners at x = 15 / 105)
 const EYE_AMP = 26;               // maximum lid bulge
+// Full ink bounds at the normal frame, including the corner horns and lashes: x ~10..110,
+// y ~12..76. 106x70 keeps a small safety margin for the +-2 px gaze parallax. Used only for
+// fitting the drawing into the desklet tile; the body itself stays centred on (EYE_CX, EYE_CY),
+// so the eye reads level and the ornaments fill the top.
+const EYE_INK_W = 106;            // measured full width + safety
+const EYE_INK_H = 70;             // measured full height + safety
 const EYE_FX = [0.0, 0.132, 0.306, 0.5, 0.694, 0.868, 1.0]; // control x fractions
 const LID_OUTER_K = 0.66;         // outer control height fraction
 const LID_APEX_K = 1.0;           // apex control height fraction
 const LID_SEGMENTS = 2;           // two cubics per lid
-const LID_SAMPLES = 200;          // draft lid_sample(h, sign, n=200)
+const LID_SAMPLES = 50;           // reduced from 200: fewer samples, smooth via cubic bezier
 const LID_SAMPLE_FLOOR = 1;       // Math.max(1, ...) guard in at_x
 const NORMAL_UP_EPS = 0.0001;     // flip the normal when it points down
 const TAU = Math.PI * 2;
@@ -37,12 +42,18 @@ const COL_PINKLIGHT = [1.0, 0.82, 0.90];
 const COL_DARK = [0.05, 0.05, 0.07];
 
 // ===================== pupil =====================
-const PUPIL_IRIS_R = 13.5;        // dark iris radius = 13.5 * pupil
-const PUPIL_RING_SCALE = 0.52;    // light ring radius = r * 0.52
+const PUPIL_IRIS_R = 13.5;        // gray iris radius = 13.5 * pupil
+const PUPIL_RING_SCALE = 0.52;    // inner ring radius = r * 0.52
 const PUPIL_DOT_SCALE = 0.24;     // dark dot radius = r * 0.24
 const PUPIL_DRAW_MIN = 0.01;      // below this the pupil is skipped (draft)
 const PUPIL_OPEN_MIN = 0.6;       // blink scale at open=0 (0.8 at open=0.5)
 const PUPIL_OPEN_MAX = 1.0;       // blink scale at open=1 (draft blink0.5 target)
+// Gray iris look (restores a filled iris; thicker gray ring, not transparent/black)
+const PUPIL_GRAY = [0.62, 0.62, 0.66];        // filled iris disc
+const PUPIL_GRAY_RING = [0.74, 0.74, 0.78];   // thicker visible ring
+const PUPIL_RING_THICK = 0.20;                // ring stroke width = r * this (thick)
+const PUPIL_RING_R_SCALE = 0.72;              // ring sits this far out from centre
+const PUPIL_DOT_COLOR = [0.10, 0.10, 0.12];   // ~dark pupil dot
 
 // ===================== lid stroke =====================
 const STROKE_DRAW_MIN = 0.01;     // below this no lid stroke (draft)
@@ -51,42 +62,48 @@ const STROKE_HAPPY4 = 6.0;        // h4 closed arch stroke width
 const CAIRO_LINE_CAP_ROUND = 1;   // cairo.LINE_CAP_ROUND
 const CAIRO_LINE_JOIN_ROUND = 1;  // cairo.LINE_JOIN_ROUND
 
-// ===================== ornaments =====================
-const ORN_SCALE = 1.0;            // draft orn_scale default
-const ORN_SINK = 1.2;             // base sinks into the body (draft tri())
+// ===================== ornaments (simplified) =====================
+const ORN_SCALE = 1.0;            // orn_scale default
+const ORN_SINK = 1.0;             // base sinks into the body (reduced from 1.2)
 const ORN_TIP_NORMAL = 0.5;       // spike tip direction: normal share
 const ORN_TIP_UP = 0.5;           // spike tip direction: straight-up share
 const ORN_STROKE_SWITCH = 0.5;    // use stroke_col for ornaments above this width
-const SPIKE_SPECS = [             // [x fraction, base width, height, lean]
-    [0.5, 8, 17, 0],              // tall centre spike
-    [0.30, 5, 8, 0],              // small spike left
-    [0.70, 5, 8, 0]               // small spike right
+
+// Simplified: 3 centre spikes (kept), 2 corner horns, 4 lashes — leaner, less sharp
+const SPIKE_SPECS = [
+    [0.5, 5, 12, 0],              // tall centre spike: slimmer, shorter
+    [0.35, 3, 5, 0],              // small spike left: finer, more subtle
+    [0.65, 3, 5, 0]               // small spike right: finer, more subtle
 ];
+
+// Thicker, slightly curved lashes: the bend keeps them from looking like stiff rods and
+// lets them read as motion while the lid blinks/tracks. bend > 0 curls the mid outward.
 const LASH_SPECS = [              // [side, x fraction, length, width, bend]
-    [-1, 0.12, 7.5, 0.8, 0.0],
-    [-1, 0.21, 6.0, 0.7, 0.0],
-    [-1, 0.40, 5.0, 0.7, 0.0],
-    [+1, 0.60, 5.0, 0.7, 0.0],
-    [+1, 0.79, 6.0, 0.7, 0.0],
-    [+1, 0.88, 7.5, 0.8, 0.0]
+    [-1, 0.30, 9.0, 2.80, 0.9],   // upper outer lash: long + bold + curved
+    [-1, 0.50, 8.0, 2.50, 0.8],   // upper middle lash: long + bold + curved
+    [+1, 0.55, 8.0, 2.50, 0.8],   // upper middle lash (right): long + bold + curved
+    [+1, 0.75, 9.0, 2.80, 0.9]    // upper outer lash: long + bold + curved
 ];
-const LASH_ROT_DEG = 38;          // lash direction = normal rotated 38 deg outward
-const LASH_STEPS = 10;            // quadratic taper samples
+
+const LASH_ROT_DEG = 32;          // slightly more lean so curved tips sweep outward
+const LASH_STEPS = 8;             // smoother taper for the thicker, curved lashes
 const LASH_WIDTH_SCALE = 2.0;     // draft passes wd * 2.0 into lash()
-const HORN_SIZE = 9;              // horn size at orn_scale 1
+const LASH_TIP_KEEP = 0.38;       // keep 38% of base width at the tip (avoids needle-thin look)
+
+const HORN_SIZE = 6;              // smaller, more refined horns
 const HORN_BASE_INSET = 1.0;      // a = (x - side*1.0, y + 0.5)
-const HORN_BASE_OUTSET = 4.0;     // b = (x + side*4.0, y + 0.5)
+const HORN_BASE_OUTSET = 2.5;    // narrower base for leaner horns
 const HORN_BASE_Y = 0.5;
-const HORN_TIP_X = 0.75;          // tip = (x + side*size*0.75, y - size*1.55)
-const HORN_TIP_Y = 1.55;
+const HORN_TIP_X = 0.70;          // slightly more inward tip
+const HORN_TIP_Y = 1.50;
 const HORN_C1_X = 0.05;           // first cubic controls
 const HORN_C1_Y = 0.6;
 const HORN_C2_X = 0.35;
 const HORN_C2_Y = 1.2;
 const HORN_C3_X = 1.0;            // second cubic controls
 const HORN_C3_Y = 0.75;
-const HORN_END_X = 4.5;
-const HORN_END_Y = 2.5;
+const HORN_END_X = 4.0;           // reduced from 4.5
+const HORN_END_Y = 2.0;           // reduced from 2.5
 
 // ===================== frame table constants =====================
 const BLINK_HALF = 0.5;           // blink0.5: 0.5 * AMP lids
@@ -259,7 +276,8 @@ function lash(cr, base, nrm, tang, side, length, width, bend) {
         let dy = 2 * u * (mid[1] - base[1]) + 2 * t * (tip[1] - mid[1]);
         let L = Math.sqrt(dx * dx + dy * dy) || 1;
         let ox = -dy / L, oy = dx / L;
-        let w = width * (1 - t) * 0.5;
+        // taper toward LASH_TIP_KEEP (never to zero), so the lash stays visibly bold
+        let w = width * (1 - (1 - LASH_TIP_KEEP) * t) * 0.5;
         left.push([px + ox * w, py + oy * w]);
         right.push([px - ox * w, py - oy * w]);
     }
@@ -307,22 +325,26 @@ function drawOrnaments(cr, up, color, strokeW, strokeCol, ornScale) {
 }
 
 // ===================== pupil =====================
-// Dark iris, light ring, dark dot; clipped by the body (draft).
-function drawPupil(cr, hu, hl, tint, pupil, px, py) {
+// Filled gray iris (transparent background rolled back) + thick gray ring + dark dot.
+// The disc fills the whole iris so the widget/(happy) background no longer shows through.
+function drawPupil(dr, hu, hl, tint, pupil, px, py) {
     if (!(pupil > PUPIL_DRAW_MIN)) return;
     let r = PUPIL_IRIS_R * pupil;
     let cx = EYE_CX + (px || 0), cy = EYE_CY + (py || 0);
-    cr.save();
-    bodyPath(cr, hu, hl);
-    cr.clip();
-    cr.setSourceRGB(COL_DARK[0], COL_DARK[1], COL_DARK[2]);
-    cr.arc(cx, cy, r, 0, TAU); cr.fill();
-    let ring = mixRgb(COL_WHITE, COL_PINKLIGHT, tint || 0);
-    cr.setSourceRGB(ring[0], ring[1], ring[2]);
-    cr.arc(cx, cy, r * PUPIL_RING_SCALE, 0, TAU); cr.fill();
-    cr.setSourceRGB(COL_DARK[0], COL_DARK[1], COL_DARK[2]);
-    cr.arc(cx, cy, r * PUPIL_DOT_SCALE, 0, TAU); cr.fill();
-    cr.restore();
+    dr.save();
+    bodyPath(dr, hu, hl);
+    dr.clip();
+    // 1) filled gray iris disc: restores an opaque background (no see-through centre)
+    dr.setSourceRGB(PUPIL_GRAY[0], PUPIL_GRAY[1], PUPIL_GRAY[2]);
+    dr.arc(cx, cy, r, 0, TAU); dr.fill();
+    // 2) thick light-gray ring for definition (stroke: thicker than a hairline)
+    dr.setSourceRGB(PUPIL_GRAY_RING[0], PUPIL_GRAY_RING[1], PUPIL_GRAY_RING[2]);
+    dr.setLineWidth(r * PUPIL_RING_THICK);
+    dr.arc(cx, cy, r * PUPIL_RING_R_SCALE, 0, TAU); dr.stroke();
+    // 3) dark pupil dot on top
+    dr.setSourceRGB(PUPIL_DOT_COLOR[0], PUPIL_DOT_COLOR[1], PUPIL_DOT_COLOR[2]);
+    dr.arc(cx, cy, r * PUPIL_DOT_SCALE, 0, TAU); dr.fill();
+    dr.restore();
 }
 
 // ===================== frame table =====================
@@ -460,7 +482,7 @@ function drawMinitruEye(cr, frameTable, opts) {
 
     let P = happyParams(happy);
     let hu = P.hu * o, hl = P.hl * o;
-    // draft blink0.5: pupil 0.8 at open 0.5, 1.0 at open 1
+    // blink0.5: pupil 0.8 at open 0.5, 1.0 at open 1
     let pupilOpen = lerp(PUPIL_OPEN_MIN, PUPIL_OPEN_MAX, o);
     let pupil = opts.drawPupil === false ? 0 : P.pupil * pupilOpen;
 
@@ -504,6 +526,7 @@ function minitruHappyFrame(framesArg, happy) {
 // Reusable body style: the menu-eye extension can draw the same body/ornaments.
 const STYLE_TABLE = {
     VW: EYE_VW, VH: EYE_VH, CX: EYE_CX, CY: EYE_CY, HW: EYE_HW, AMP: EYE_AMP, FX: EYE_FX,
+    INK_W: EYE_INK_W, INK_H: EYE_INK_H,
     LID_OUTER_K: LID_OUTER_K, LID_APEX_K: LID_APEX_K, LID_SAMPLES: LID_SAMPLES,
     WHITE: COL_WHITE, PINK: COL_PINK, PINKLIGHT: COL_PINKLIGHT, DARK: COL_DARK,
     PUPIL_IRIS_R: PUPIL_IRIS_R, PUPIL_RING_SCALE: PUPIL_RING_SCALE, PUPIL_DOT_SCALE: PUPIL_DOT_SCALE,

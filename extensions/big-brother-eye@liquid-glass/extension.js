@@ -42,7 +42,7 @@ const FAST_MS = 16, SLOW_MS = 85;
 const IDLE_SWEEP_MS = 6000;     // pointer still this long -> surveillance sweep
 const SWEEP_MS = 8200, REST_MS = 14000;   // one slow look left-right-left, then a still stare, repeated
 const NEAR_PX = 110;            // pointer this close -> pupil dilates
-const HOVER_OPEN = 0.55;        // lid opening while hovered
+const HOVER_OPEN = 0.72;        // lid opening while hovered (0.55 was a 3 px sliver at 16 px)
 const PUPIL_TAU = 70;           // ms, pupil easing
 const LID_TAU = 125;            // ms, hover squint easing
 const ANGRY_ATTACK = 300;       // ms, ease into the glare (4 keyframes, smoothstep in/out)
@@ -82,6 +82,10 @@ const ANGRY_KEYS = [
     { du:  9, dl: 24, red: 0.60, pupil: 0.700, lash: 0.55 },  // 3 narrow + short lashes
     { du: 12, dl: 25, red: 1.00, pupil: 0.526, lash: 1.00 }   // 4 very narrow, red crown
 ];
+// The angry upper lid drops toward the pupil while the corners stay at CY, so the whole
+// crescent would sit in the lower half of the icon. Lift it by this many design units at
+// full glare (eased in with the same v morph) so the angry eye stays level with the normal one.
+const ANGRY_LIFT = 12.5;
 // [side, x fraction, length, width, bend]; side -1/+1 sweeps outward, 0 points straight up.
 // The bend lifts the middle of each tapered lash so the crown reads as lashes, not spikes.
 const ANGRY_LASHES = [
@@ -517,17 +521,18 @@ function menuBodyArrays(G, hu, hl, du, dl, v) {
     let up = G.lidSamples(hu, -1);
     let lo = G.lidSamples(hl, +1);
     let x0 = S.CX - S.HW, x1 = S.CX + S.HW;
+    let lift = v * ANGRY_LIFT;         // keep the narrowing angry crescent level
     let outU = [], outL = [];
     for (let i = 0; i < up.length; i++) {
         let x = up[i][0];
         let yv = x <= S.CX
             ? S.CY + du * (x - x0) / (S.CX - x0)
             : S.CY + du * (x1 - x) / (x1 - S.CX);
-        outU.push([x, up[i][1] + (yv - up[i][1]) * v]);
+        outU.push([x, up[i][1] + (yv - up[i][1]) * v - lift]);
         let xl = lo[i][0];
         let t = (xl - S.CX) / S.HW;
         let ylv = S.CY + dl * (1 - t * t);
-        outL.push([xl, lo[i][1] + (ylv - lo[i][1]) * v]);
+        outL.push([xl, lo[i][1] + (ylv - lo[i][1]) * v - lift]);
     }
     return { up: outU, lo: outL };
 }
@@ -634,11 +639,14 @@ function drawMenuEye(cr, w, h, s, G) {
     let col = G.mixRgb(white, red, K.red);
     let lashCol = G.mixRgb(col, red, 0.5);
 
-    // viewbox 120x76, aspect preserved and centred (same convention as the desklet)
-    let scale = Math.min(w / S.VW, h / S.VH);
+    // The menu eye has no spikes/horns/lashes in normal, so fit the body (90x52) to the icon
+    // and centre it on the body, not on the 120x76 viewbox. The old viewbox fit left a 2 px
+    // bottom margin at 16 px and made the eye ~33% smaller than it needed to be.
+    let fitW = S.HW * 2 + 10, fitH = S.AMP * 2 + 10;
+    let scale = Math.min(w / fitW, h / fitH);
     if (!(scale > 0)) scale = 1;
-    let ox = (w - S.VW * scale) / 2;
-    let oy = (h - S.VH * scale) / 2;
+    let ox = w / 2 - S.CX * scale;
+    let oy = h / 2 - S.CY * scale;
 
     cr.save();
     cr.translate(ox, oy);

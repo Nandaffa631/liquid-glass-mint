@@ -20,6 +20,12 @@ const EYE_CX = 60;                // centre x
 const EYE_CY = 50;                // centre y
 const EYE_HW = 45;                // half width (pointed corners at x = 15 / 105)
 const EYE_AMP = 26;               // maximum lid bulge
+// Full ink bounds at the normal frame, including the corner horns and lashes: x ~10..110,
+// y ~12..76. 106x70 keeps a small safety margin for the +-2 px gaze parallax. Used only for
+// fitting the drawing into the desklet tile; the body itself stays centred on (EYE_CX, EYE_CY),
+// so the eye reads level and the ornaments fill the top.
+const EYE_INK_W = 106;            // measured full width + safety
+const EYE_INK_H = 70;             // measured full height + safety
 const EYE_FX = [0.0, 0.132, 0.306, 0.5, 0.694, 0.868, 1.0]; // control x fractions
 const LID_OUTER_K = 0.66;         // outer control height fraction
 const LID_APEX_K = 1.0;           // apex control height fraction
@@ -520,6 +526,7 @@ function minitruHappyFrame(framesArg, happy) {
 // Reusable body style: the menu-eye extension can draw the same body/ornaments.
 const STYLE_TABLE = {
     VW: EYE_VW, VH: EYE_VH, CX: EYE_CX, CY: EYE_CY, HW: EYE_HW, AMP: EYE_AMP, FX: EYE_FX,
+    INK_W: EYE_INK_W, INK_H: EYE_INK_H,
     LID_OUTER_K: LID_OUTER_K, LID_APEX_K: LID_APEX_K, LID_SAMPLES: LID_SAMPLES,
     WHITE: COL_WHITE, PINK: COL_PINK, PINKLIGHT: COL_PINKLIGHT, DARK: COL_DARK,
     PUPIL_IRIS_R: PUPIL_IRIS_R, PUPIL_RING_SCALE: PUPIL_RING_SCALE, PUPIL_DOT_SCALE: PUPIL_DOT_SCALE,
