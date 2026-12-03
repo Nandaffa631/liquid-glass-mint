@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# Start OmniRoute on demand before launching an AI app, then exec the app.
+# OmniRoute is intentionally not enabled at login. This keeps boot RAM low while
+# making OpenCode/Claude launches start it automatically.
+set -u
+
+LOG="${XDG_STATE_HOME:-$HOME/.local/state}/omniroute-lazy.log"
+mkdir -p "$(dirname "$LOG")" 2>/dev/null || true
+
+if ! systemctl --user is-active --quiet omniroute.service 2>/dev/null; then
+    # --wait blocks until Type=notify sends READY=1; timeout keeps a broken
+    # service from blocking the app launch forever.
+    if ! timeout 25 systemctl --user start --wait omniroute.service >>"$LOG" 2>&1; then
+        printf '%s OmniRoute start failed; launching app without it\n' "$(date -Is)" >>"$LOG"
+    fi
+fi
+
+exec "$@"

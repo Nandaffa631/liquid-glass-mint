@@ -1135,3 +1135,13 @@ Probe: `ministry-of-truth --classify "…"` prints `simple` or `complex: <reason
 - **Untouched:** angry body thickness (`du/dl = 8/42, 9/43, 10/44`), keyframe timing, lashes, blink, tracking, hover/lazy state and the desklet eye. `eyeGeometry.js` is unchanged (md5 `9fa09a575394bc167332335a8f9a2197` in all four repo/installed copies).
 - Verified with real `cjs`/Cairo at 16 px and 8x: normal/hover/angry2/angry3/angry4/lazy6, **0 exceptions**; normal/hover/lazy6 renders are **pixel-identical** to a3505f4, and repo vs installed is **12/12 pixel-identical**. `logic_gjs` **17/17**, `api_check` **missing=[]**, `menu-eye-test` **73 renders, 0 exceptions**. `node --check` 0. Installed `extension.js` `diff -q` identical.
   - **Rollback:** `git checkout -- extensions/big-brother-eye@liquid-glass/extension.js CHANGELOG.md && cp extensions/big-brother-eye@liquid-glass/extension.js ~/.local/share/cinnamon/extensions/big-brother-eye@liquid-glass/`
+
+## OmniRoute lazy start: boot low-RAM, start on AI app launch (local; rollback)
+
+- Added `scripts/with-omniroute` (executable): if `omniroute.service` is not active, run `systemctl --user start --wait omniroute.service` (`timeout 25`, logs to `~/.local/state/omniroute-lazy.log`), then `exec` the requested app. If startup fails it still launches the app.
+- `scripts/install-opencode-desktop.sh`: install `~/.local/bin/with-omniroute` and generate OpenCode's `Exec=` to call it. User-installed `ai.opencode.desktop.desktop` is patched the same way.
+- System state (not repo files): `systemctl --user disable omniroute.service`; `default.target.wants/omniroute.service` removed. The unit itself still exists and can be started manually. The low-RAM `10-lowram-direct.conf` drop-in remains.
+- CLI wrapper `~/.local/bin/opencode` (not repo): shadows `~/.opencode/bin/opencode`, starts OmniRoute on demand; `--version`/`--help` bypass.
+- Claude desktop `Exec=` + actions now call `with-omniroute /usr/bin/claude-desktop`. Claude autostart remains `X-GNOME-Autostart-enabled=false`; its Exec uses the wrapper if re-enabled.
+- Effect: boot without any AI app returns to ~1.1 GB desktop baseline (~450 MB OmniRoute not loaded); opening OpenCode/Claude starts OmniRoute first, then launches the app.
+  - **Rollback:** `systemctl --user enable --now omniroute.service`; remove `~/.local/bin/opencode`; restore `~/.local/share/applications/ai.opencode.desktop.desktop`, `~/.local/share/applications/com.anthropic.Claude.desktop`, `~/.config/autostart/claude-desktop.desktop` from `~/.local/state/omniroute-lazy/backup-*`; `git checkout -- scripts/install-opencode-desktop.sh` and remove `scripts/with-omniroute`.
