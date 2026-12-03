@@ -1071,3 +1071,10 @@ Probe: `ministry-of-truth --classify "…"` prints `simple` or `complex: <reason
 - Mirrored to `~/.local/bin/ministry-of-truth`; `diff -q` identical; `py_compile` 0. Exactly one `SYSTEM`; old persona text count 0.
 - Note: the live user config `~/.config/ministry-of-truth/config.json` sets `"temperature": 0.3`, which overrides the app's 0.6 default. Not changed in this commit.
   - **Rollback:** `git checkout -- apps/ministry-of-truth/ministry-of-truth && cp apps/ministry-of-truth/ministry-of-truth ~/.local/bin/ministry-of-truth`
+
+## Minitru eye: approved 120x76 draft port (2026-12-03; local; rollback)
+
+- `desklets/glass-widgets@liquid-glass/eyeGeometry.js` (546 lines): faithful GJS port of `/home/nandaffa/Downloads/minitru_eye_draft.py` (213 lines). 120x76 viewbox, centre (60,50), HW 45, AMP 26, two-cubic lids, sampled upper-lid normals, filled pointed-corner body, dark-iris/light-ring/dark-dot pupil clipped by the body, 3 spikes (17/8/8), 2 mirrored horns (9), 6 tapered lashes, exact frame table. All numbers are top-level constants; `EYE_STYLE` is exported for the menu eye.
+- `desklets/glass-widgets@liquid-glass/desklet.js` (952 lines, +1 net): the existing `drawEye` now scales `min(w/120, h/76)` and centres the 120x76 viewbox. Tracking, blink (69%/check, 1.8-4.2 s), happy state, shake, and the `drawEyeLegacy` try/catch fallback are unchanged.
+- Tests (real `cjs` + `imports.cairo` / pycairo): 22 GJS renders + 22 reference renders, **0 exceptions**; **22/22** ink bboxes identical (delta **0 px**, tolerance 2 px); **0** differing pixels; **17/17** logic checks; tracking maxdiff **0.000000**. Installed copies `diff -q` identical.
+  - **Rollback:** `git checkout -- desklets/glass-widgets@liquid-glass/eyeGeometry.js desklets/glass-widgets@liquid-glass/desklet.js && cp desklets/glass-widgets@liquid-glass/eyeGeometry.js desklets/glass-widgets@liquid-glass/desklet.js ~/.local/share/cinnamon/desklets/glass-widgets@liquid-glass/`
