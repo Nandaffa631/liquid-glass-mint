@@ -57,30 +57,30 @@ const ORN_TIP_NORMAL = 0.5;       // spike tip direction: normal share
 const ORN_TIP_UP = 0.5;           // spike tip direction: straight-up share
 const ORN_STROKE_SWITCH = 0.5;    // use stroke_col for ornaments above this width
 
-// Reduced: 3 centre spikes (kept), 2 corner horns, 4 lashes (was 6)
+// Simplified: 3 centre spikes (kept), 2 corner horns, 4 lashes — leaner, less sharp
 const SPIKE_SPECS = [
-    [0.5, 6, 15, 0],              // tall centre spike (reduced width from 8)
-    [0.35, 4, 6, 0],              // small spike left (inward from 0.30)
-    [0.65, 4, 6, 0]               // small spike right (inward from 0.70)
+    [0.5, 5, 12, 0],              // tall centre spike: slimmer, shorter
+    [0.35, 3, 5, 0],              // small spike left: finer, more subtle
+    [0.65, 3, 5, 0]               // small spike right: finer, more subtle
 ];
 
 const LASH_SPECS = [              // [side, x fraction, length, width, bend]
-    [-1, 0.25, 6.0, 0.8, 0.0],    // inward from 0.15: upper lash position
-    [-1, 0.38, 5.5, 0.7, 0.0],    // inward from 0.28: upper lash position
-    [+1, 0.62, 5.5, 0.7, 0.0],    // inward from 0.68: upper lash position
-    [+1, 0.75, 6.0, 0.8, 0.0]     // inward from 0.82: upper lash position
+    [-1, 0.30, 5.0, 0.6, 0.0],    // upper outer lash: shorter, finer
+    [-1, 0.50, 4.5, 0.5, 0.0],    // upper middle lash: shorter, finer
+    [+1, 0.55, 4.5, 0.5, 0.0],    // upper middle lash (right): shorter, finer
+    [+1, 0.75, 5.0, 0.6, 0.0]     // upper outer lash: shorter, finer
 ];
 
-const LASH_ROT_DEG = 38;          // lash direction = normal rotated 38 deg outward
+const LASH_ROT_DEG = 30;          // reduced from 38: less outward lean, softer look
 const LASH_STEPS = 5;             // reduced from 10: fewer taper samples, still smooth
 const LASH_WIDTH_SCALE = 2.0;     // draft passes wd * 2.0 into lash()
 
-const HORN_SIZE = 8;              // increased from 7 for better presence
+const HORN_SIZE = 6;              // smaller, more refined horns
 const HORN_BASE_INSET = 1.0;      // a = (x - side*1.0, y + 0.5)
-const HORN_BASE_OUTSET = 3.5;     // increased from 3.0 for wider base
+const HORN_BASE_OUTSET = 2.5;    // narrower base for leaner horns
 const HORN_BASE_Y = 0.5;
-const HORN_TIP_X = 0.75;          // tip = (x + side*size*0.75, y - size*1.55)
-const HORN_TIP_Y = 1.55;
+const HORN_TIP_X = 0.70;          // slightly more inward tip
+const HORN_TIP_Y = 1.50;
 const HORN_C1_X = 0.05;           // first cubic controls
 const HORN_C1_Y = 0.6;
 const HORN_C2_X = 0.35;
@@ -309,7 +309,8 @@ function drawOrnaments(cr, up, color, strokeW, strokeCol, ornScale) {
 }
 
 // ===================== pupil =====================
-// Dark iris, light ring, dark dot; clipped by the body (draft).
+// Transparent iris with ring + dot (no solid fill). Ring uses tint-aware color,
+// dot is dark. The "transparent circle ring" lets the eye background show through.
 function drawPupil(dr, hu, hl, tint, pupil, px, py) {
     if (!(pupil > PUPIL_DRAW_MIN)) return;
     let r = PUPIL_IRIS_R * pupil;
@@ -317,8 +318,7 @@ function drawPupil(dr, hu, hl, tint, pupil, px, py) {
     dr.save();
     bodyPath(dr, hu, hl);
     dr.clip();
-    dr.setSourceRGB(COL_DARK[0], COL_DARK[1], COL_DARK[2]);
-    dr.arc(cx, cy, r, 0, TAU); dr.fill();
+    // No solid iris fill — transparent center shows the glass/widget background
     let ring = mixRgb(COL_WHITE, COL_PINKLIGHT, tint || 0);
     dr.setSourceRGB(ring[0], ring[1], ring[2]);
     dr.arc(cx, cy, r * PUPIL_RING_SCALE, 0, TAU); dr.fill();
