@@ -75,17 +75,14 @@ const WAKE_MS = 8000;           // stay alert this long after real pointer movem
 // Angry menu eye: white -> #e03020, four designed keyframes, no spikes/horns, red lashes.
 const MENU_RED = [0.8784, 0.1882, 0.1255];   // #e03020
 const ANGRY_KEYS = [
-    // du/dl = upper/lower apex below CY (design units). red = white->#e03020 mix,
+    // du/dl = upper/lower apex below the shared corners (design units). red = white->#e03020,
     // pupil = multiplier on the normal pupil scale, lash = lash growth 0..1.
+    // The morph lifts by (du+dl)/2, so the aperture (and the pupil) stays on CY.
     { du:  6, dl: 26, red: 0.00, pupil: 1.000, lash: 0.00 },  // 1 normal almond
-    { du:  6, dl: 26, red: 0.15, pupil: 1.050, lash: 0.00 },  // 2 inverted-V upper lid
-    { du:  9, dl: 24, red: 0.60, pupil: 0.700, lash: 0.55 },  // 3 narrow + short lashes
-    { du: 12, dl: 25, red: 1.00, pupil: 0.526, lash: 1.00 }   // 4 very narrow, red crown
+    { du:  8, dl: 42, red: 0.15, pupil: 1.000, lash: 0.00 },  // 2 inverted-V upper lid
+    { du:  9, dl: 43, red: 0.60, pupil: 0.950, lash: 0.55 },  // 3 narrow + short lashes
+    { du: 10, dl: 44, red: 1.00, pupil: 0.900, lash: 1.00 }   // 4 red crown, thick V
 ];
-// The angry upper lid drops toward the pupil while the corners stay at CY, so the whole
-// crescent would sit in the lower half of the icon. Lift it by this many design units at
-// full glare (eased in with the same v morph) so the angry eye stays level with the normal one.
-const ANGRY_LIFT = 12.5;
 // [side, x fraction, length, width, bend]; side -1/+1 sweeps outward, 0 points straight up.
 // The bend lifts the middle of each tapered lash so the crown reads as lashes, not spikes.
 const ANGRY_LASHES = [
@@ -521,7 +518,7 @@ function menuBodyArrays(G, hu, hl, du, dl, v) {
     let up = G.lidSamples(hu, -1);
     let lo = G.lidSamples(hl, +1);
     let x0 = S.CX - S.HW, x1 = S.CX + S.HW;
-    let lift = v * ANGRY_LIFT;         // keep the narrowing angry crescent level
+    let lift = v * (du + dl) / 2;      // aperture centre (and pupil) stays on CY
     let outU = [], outL = [];
     for (let i = 0; i < up.length; i++) {
         let x = up[i][0];
@@ -931,7 +928,9 @@ function step() {
 
     // the glare envelope overrides the pupil size and the lid while it lasts
     let pupilBase = hovered ? 2.3 : near ? 2.0 : 1.5;
-    let pupilTarget = pupilBase + (0.95 - pupilBase) * st.glare;
+    // Keep the angry pupil at the normal 1.5 target instead of shrinking it to 0.95; the
+    // narrow red body already reads as a squint, and the smaller pupil made the icon look thin.
+    let pupilTarget = pupilBase + (1.5 - pupilBase) * st.glare;
 
     // blink scheduling (random, sometimes a double blink); never while glaring or holding.
     // The bored eye blinks much more often, as in the sketch.
