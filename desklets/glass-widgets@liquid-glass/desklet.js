@@ -466,8 +466,12 @@ class GlassWidgets extends Desklet.Desklet {
                 tx = Math.max(-2.3, Math.min(2.3, (gx - cx) / 55));
                 ty = Math.max(-1.8, Math.min(1.8, (gy - cy) / 55));
             }
-            // smooth: keep legacy px/py AND normalized gaze; both lerp ~0.15/frame, no jumping
-            let k = GAZE_LERP;
+            // Smooth: time-based equivalent of a 0.15 lerp per 60 fps frame, so the gaze feels
+            // identical at any tick rate and never jumps. Tracking tunables live at the top of
+            // eyeGeometry.js (single source of truth); fall back to the local constant if the
+            // module is unavailable.
+            let gm = _eyeGeomLoad(this.metadata ? this.metadata.path : null);
+            let k = gm && typeof gm.gazeAlpha === 'function' ? gm.gazeAlpha(dt) : GAZE_LERP;
             st.px += (tx - st.px) * k;
             st.py += (ty - st.py) * k;
             if (st.gazeX === undefined) { st.gazeX = 0; st.gazeY = 0; }

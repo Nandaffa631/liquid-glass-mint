@@ -19,19 +19,21 @@ const PUPIL_IRIS = 3.1;         // CLEAR cut-out iris radius (relative), then ri
 const HAPPY_ARCH_W = 1.5;       // happy closed arch stroke width, round caps (like menu closed-lid line)
 const HALO_ALPHA = 0.40;        // optional glow alpha (unused on minitru body; kept for parity)
 
-// ---- tracking (smooth gaze, aperture clamp, parallax, narrowing) ----
-const TRACK_GAZE_LERP = 0.15;     // current gaze lerps to target ~0.15/frame @60fps
-const TRACK_HMAX_FRAC = 0.40;     // pupil center max offset, fraction of eye half-width
-const TRACK_VMAX_FRAC = 0.25;     // pupil center max offset, fraction of eye half-height
-const BODY_SHIFT_MIN = 1.0;       // whole-eye body shift toward pointer (units)
-const BODY_SHIFT_MAX = 2.0;
-const PUPIL_EXTRA = 0.6;          // pupil shifts this much more than body (fraction)
-const PUPIL_NARROW = 0.18;        // pupil slightly narrower near far edge
-const HAPPY_TRACK = 0.5;          // tracking strength while happy
+// ---- tracking (all tunables for the gaze live here) ----
+const TRACK_GAZE_LERP = 0.15;     // current gaze lerps toward target ~0.15 per 60fps frame
+const TRACK_FRAME_MS = 16.667;    // 60fps reference frame for the time-based lerp
+const TRACK_HMAX_FRAC = 0.40;     // pupil centre max offset, fraction of eye half-width
+const TRACK_VMAX_FRAC = 0.25;     // pupil centre max offset, fraction of eye half-height
+const TRACK_BODY_MIN = 1.0;       // whole-eye body parallax toward pointer (px)
+const TRACK_BODY_MAX = 2.0;       // ... at full deflection
+const TRACK_PUPIL_NARROW = 0.18;  // pupil narrows up to this fraction at the far edge
+const TRACK_HAPPY_STRENGTH = 0.5; // tracking strength while happy
 
 function lerp(a, b, t) { return a + (b - a) * t; }
 function clamp01(x) { return x < 0 ? 0 : x > 1 ? 1 : x; }
 function easeInOut(x) { x = clamp01(x); return x * x * (3 - 2 * x); }
+// time-based equivalent of "lerp 0.15 per 60fps frame", so tracking feels the same at 25 or 60 fps
+function gazeAlpha(dt) { return 1 - Math.pow(1 - TRACK_GAZE_LERP, Math.max(1, dt || TRACK_FRAME_MS) / TRACK_FRAME_MS); }
 function hexrgb(h) {
     h = (h || '#ffffff').replace('#', '');
     if (h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
@@ -112,6 +114,39 @@ function fillPoly(cr, pts, ox, oy) {
     cr.closePath(); cr.fill();
 }
 
+// ---- gaze math: normalized target -> clamped pupil offset + body parallax ----
+function computeTracking(upper, lower, gazeX, gazeY, happy) {
+    happy = clamp01(happy || 0);
+    let strength = happy > 0.001 ? TRACK_HAPPY_STRENGTH : 1.0;
+    let gx = gazeX == null ? 0 : gazeX, gy = gazeY == null ? 0 : gazeY;
+    gx = (gx < -1 ? -1 : gx > 1 ? 1 : gx) * strength;
+    gy = (gy < -1 ? -1 : gy > 1 ? 1 : gy) * strength;
+    let minX = upper[0][0], maxX = upper[upper.length - 1][0];
+    let halfW = (maxX - minX) / 2.0;
+    let topMin = upper[0][1], botMax = lower[0][1];
+    for (let i = 1; i < upper.length; i++) {
+        if (upper[i][1] < topMin) topMin = upper[i][1];
+        if (lower[i][1] > botMax) botMax = lower[i][1];
+    }
+    let halfH = (botMax - topMin) / 2.0;
+    let hmax = TRACK_HMAX_FRAC * halfW, vmax = TRACK_VMAX_FRAC * halfH;
+    // pupil centre: target offset clamped to an ellipse inside the lids
+    let dx = gx * hmax, dy = gy * vmax;
+    let e = (hmax > 0 ? dx * dx / (hmax * hmax) : 0) + (vmax > 0 ? dy * dy / (vmax * vmax) : 0);
+    if (e > 1) { let s = 1 / Math.sqrt(e); dx *= s; dy *= s; }
+    // body parallax: 1..2 px toward the pointer at full deflection, scaled smoothly by how far
+    // the gaze leans; the pupil offset below is larger, so the pupil leads the body
+    let m = Math.sqrt(gx * gx + gy * gy);
+    let ux = m > 1e-6 ? gx / m : 0, uy = m > 1e-6 ? gy / m : 0;
+    let k = Math.min(1, m);
+    let bodyMag = (TRACK_BODY_MIN + (TRACK_BODY_MAX - TRACK_BODY_MIN) * k) * k;
+    let bodyX = ux * bodyMag, bodyY = uy * bodyMag;
+    let edge = hmax > 0 ? Math.min(1, Math.abs(dx) / hmax) : 0;
+    let pupilScaleX = 1 - TRACK_PUPIL_NARROW * edge;
+    return { dx: dx, dy: dy, bodyX: bodyX, bodyY: bodyY, pupilScaleX: pupilScaleX,
+             hmax: hmax, vmax: vmax, gazeX: gx, gazeY: gy };
+}
+
 // ---- main: draw one keyframe at (ox,oy), viewBox scaled to (vwScaleX,vhScaleY); tracking added by caller ----
 function drawMinitruEye(cr, fr, opts) {
     opts = opts || {};
@@ -126,28 +161,15 @@ function drawMinitruEye(cr, fr, opts) {
     let col = hexrgb(fr.strokeColor || '#f5f5f7');
     let fill = fr.fill && fr.fill !== 'none' ? hexrgb(fr.fill) : null;
 
-    // ---- tracking: smooth gaze, aperture clamp, parallax, narrowing (happy = half strength) ----
+    // ---- tracking: smooth gaze (caller), aperture clamp, parallax, narrowing (happy = half strength) ----
     let happy = clamp01(opts.happy || 0);
-    let trackStrength = happy > 0.001 ? HAPPY_TRACK : 1.0;
-    // smoothed by caller; clamp here. normalized -1..1
-    let gazeX = (opts.gazeX == null ? (opts.pupilDx || 0) : opts.gazeX); gazeX = gazeX < -1 ? -1 : gazeX > 1 ? 1 : gazeX;
-    gazeY = (opts.gazeY == null ? (opts.pupilDy || 0) : opts.gazeY); gazeY = gazeY < -1 ? -1 : gazeY > 1 ? 1 : gazeY;
-    gazeX *= trackStrength; gazeY *= trackStrength;
-    let minX = upper[0][0], maxX = upper[upper.length - 1][0];
-    let halfW = (maxX - minX) / 2.0;
-    let topMin = Math.min.apply(null, upper.map(p => p[1])), botMax = Math.max.apply(null, lower.map(p => p[1]));
-    let halfH = (botMax - topMin) / 2.0;
-    let hmax = TRACK_HMAX_FRAC * halfW, vmax = TRACK_VMAX_FRAC * halfH;
-    // clamp pupil-center offset to an ellipse inside the lids
-    let dx = gazeX * hmax, dy = gazeY * vmax;
-    let e = (hmax > 0 ? dx * dx / (hmax * hmax) : 0) + (vmax > 0 ? dy * dy / (vmax * vmax) : 0);
-    if (e > 1) { let s = 1 / Math.sqrt(e); dx *= s; dy *= s; }
-    // body shift toward pointer, small; pupil shifts more than body; ornaments follow body only
-    let bodyShift = BODY_SHIFT_MIN + (BODY_SHIFT_MAX - BODY_SHIFT_MIN) * 0.5;
-    let bodyX = gazeX * bodyShift, bodyY = gazeY * bodyShift;
-    let pupilDx = dx + gazeX * hmax * PUPIL_EXTRA + (opts.pupilDxExtra || 0);
-    let pupilDy = dy + gazeY * vmax * PUPIL_EXTRA + (opts.pupilDyExtra || 0);
-    let pupilScaleX = 1 - PUPIL_NARROW * (hmax > 0 ? Math.min(1, Math.abs(dx) / hmax) : 0);
+    let tr = computeTracking(upper, lower,
+        opts.gazeX == null ? (opts.pupilDx || 0) : opts.gazeX,
+        opts.gazeY == null ? (opts.pupilDy || 0) : opts.gazeY, happy);
+    let dx = tr.dx, dy = tr.dy, bodyX = tr.bodyX, bodyY = tr.bodyY;
+    let pupilDx = dx + (opts.pupilDxExtra || 0);
+    let pupilDy = dy + (opts.pupilDyExtra || 0);
+    let pupilScaleX = tr.pupilScaleX;
 
     // HAPPY closed arch: tip UP, stroked line HAPPY_ARCH_W round caps, no pupil/fill (like menu closed-lid line)
     if (opts.happyArch || (fr.name && /arch/.test(fr.name))) {
@@ -231,8 +253,8 @@ function minitruHappyFrame(frames, happy) {
 }
 
 var EYE_GEOM = {
-    lerp, clamp01, easeInOut, hexrgb,
-    bezierSegments, emitCurve, sampleSeg, ornamentsFromUpper,
+    lerp, clamp01, easeInOut, gazeAlpha, hexrgb,
+    bezierSegments, emitCurve, sampleSeg, ornamentsFromUpper, computeTracking,
     drawMinitruEye, blendFrames, minitruHappyFrame,
 };
 

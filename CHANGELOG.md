@@ -1028,3 +1028,12 @@ Probe: `ministry-of-truth --classify "…"` prints `simple` or `complex: <reason
 - **Animation NOT changed:** regenerated snapshot `/tmp/opencode/anim-after.json`; lid samples + timings + tracking/blink/shake/state **identical to `/tmp/opencode/anim-before.json`**; only drawing-style constants differ.
 - Real cjs/Cairo rendered style-after + side-by-side `/tmp/opencode/style-after/`. **CLEAR note:** pupil CLEAR punches transparent; verify on translucent card bg; not silently worked around. **No pixel diff vs live menu.** synced repo->installed `diff -q` identical. node --check.
   - **Rollback:** `git checkout -- desklets/glass-widgets@liquid-glass/eyeGeometry.js`.
+
+## Fix: minitru eye tracking (smooth, clamped, parallax; local; rollback)
+
+- `eyeGeometry.js`: all tracking tunables consolidated at the top: `TRACK_GAZE_LERP 0.15` per 60fps frame, `TRACK_FRAME_MS 16.667`, `TRACK_HMAX_FRAC 0.40`, `TRACK_VMAX_FRAC 0.25`, `TRACK_BODY_MIN/MAX 1-2 px`, `TRACK_PUPIL_NARROW 0.18`, `TRACK_HAPPY_STRENGTH 0.5`.
+- New `computeTracking()`: target gaze clamped to an ellipse inside the lids (40% of eye half-width horizontally, 25% vertically); pupil leads the body; pupil narrows up to 18% at the far edge; body parallax 1-2 px toward the pointer at full deflection; tracking runs at half strength while happy. Exported for tests.
+- `drawMinitruEye`: body translate now in device px; pupil offset is exactly the clamped value (removed the old 1.6x overflow); ornaments/lashes/spikes follow the body only; pupil stays clipped to the eye shape.
+- `desklet.js`: smoothing is time-based via `gazeAlpha(dt)` (0.15 per 16.667 ms frame = 0.323 at the 40 ms tick), so it feels the same at any tick rate and never jumps; falls back to `GAZE_LERP` if the module is unavailable.
+- Verified with real GJS (`cjs`, `imports.cairo`, not node): normal + happy1-4 + blink(open=0.5) + four gaze edges + diagonal + happy half-strength + shake; **15 PNGs, 0 exceptions**; measured `MAX_H_RATIO=1.000000`, `MAX_V_RATIO=1.000000`, `MAX_BODY_PX=2.0000`, `MIN_PUPIL_SCALE_X=0.8200`. Output: `/tmp/opencode/gjstest-tracking-out/`.
+  - **Rollback:** `git checkout -- desklets/glass-widgets@liquid-glass/eyeGeometry.js desklets/glass-widgets@liquid-glass/desklet.js`; reinstall the previous installed copies.
